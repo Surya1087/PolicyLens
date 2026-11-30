@@ -122,8 +122,14 @@ def test_loader_rejects_password_protection_and_malformed_input():
         load_pdf_details(protected.getvalue())
     with pytest.raises(PolicyLensError, match="does not look like a PDF"):
         load_pdf_details(b"this is not a PDF")
-    with pytest.raises(PolicyLensError, match="does not look like a PDF"):
+    with pytest.raises(PolicyLensError, match="multipart form instead of a PDF"):
         load_pdf_details(b"--Boundary\r\nContent-Disposition: form-data")
+    multipart_pdf = (
+        b"--Boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"policy.pdf\"\r\n"
+        b"Content-Type: application/pdf\r\n\r\n%PDF-1.4"
+    )
+    with pytest.raises(PolicyLensError, match="multipart form instead of a PDF"):
+        load_pdf_details(multipart_pdf)
 
 
 def test_splitter_is_page_local_and_stable():
