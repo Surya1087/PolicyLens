@@ -130,6 +130,8 @@ def test_loader_rejects_password_protection_and_malformed_input():
     )
     with pytest.raises(PolicyLensError, match="multipart form instead of a PDF"):
         load_pdf_details(multipart_pdf)
+    with pytest.raises(PolicyLensError, match="multipart form instead of a PDF"):
+        load_pdf_details(b"--Boundary\r\n%PDF-1.4")
 
 
 def test_splitter_is_page_local_and_stable():

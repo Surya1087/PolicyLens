@@ -44,12 +44,14 @@ def test_question_keeps_only_exact_supported_citations():
         {"statement": "A deductible applies.", "citations": [{"id": "c1", "quote": "deductible is INR 5,000"}]},
         {"statement": "Unlimited benefit.", "citations": [{"id": "missing", "quote": "unlimited"}]},
     ]}])
-    result = InsuranceAgent(Pipeline(), llm).run("p1", "deductible?")
+    pipeline = Pipeline()
+    result = InsuranceAgent(pipeline, llm).run("p1", "deductible?")
     assert "A deductible applies" in result["answer"]
     assert "Unlimited" not in result["answer"]
     assert [source["id"] for source in result["sources"]] == ["c1"]
     assert [context["id"] for context in result["retrieved_contexts"]] == ["c1"]
     assert result["warnings"]
+    assert pipeline.calls == [("p1", "deductible?", 4, False)]
 
 
 def test_question_removes_statement_with_unverified_number():

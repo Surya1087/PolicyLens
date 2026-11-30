@@ -49,7 +49,7 @@ In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` 
 2. Start Ollama and download the default model:
 
    ```bash
-   ollama pull qwen2.5:3b
+   ollama pull qwen2.5:1.5b
    ```
 3. Optional: set `POLICYLENS_OLLAMA_MODEL` and `OLLAMA_BASE_URL` in local `.env`. The default endpoint is `http://127.0.0.1:11434`.
 
@@ -177,7 +177,7 @@ This is a small, development-time labelled suite, not an independent clinical va
 
 | Symptom | What to do |
 |---|---|
-| Ollama unavailable | Install/start Ollama and run `ollama pull qwen2.5:3b`, then retry. |
+| Ollama unavailable | Install/start Ollama and run `ollama pull qwen2.5:1.5b`, then retry. |
 | Model not found | Pull the configured model with `ollama pull <model-name>`. |
 | Slow generation or memory pressure | Use a smaller local model such as `qwen2.5:1.5b`, or close other memory-heavy applications. |
 | Model JSON rejected | Retry; unsupported output is deliberately not displayed. Inspect provider/model compatibility if it recurs. |

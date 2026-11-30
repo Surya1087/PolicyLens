@@ -78,15 +78,12 @@ def load_pdf_details(
     """Load a PDF and return pages, warnings, bytes, and its display filename."""
 
     data, inferred_name = _read_bounded(source, max_bytes)
-    header_window = data[:1024]
-    if (
-        data.startswith(b"--")
-        and b"content-disposition: form-data" in header_window.lower()
-    ):
+    pdf_header = data.lstrip(b"\xef\xbb\xbf \t\r\n")
+    if pdf_header.startswith(b"--"):
         raise PolicyLensError(
             "Received a multipart form instead of a PDF file. Choose the original PDF in the upload control."
         )
-    if b"%PDF-" not in header_window:
+    if not pdf_header.startswith(b"%PDF-"):
         raise PolicyLensError(
             "The uploaded file does not look like a PDF. Re-download the original PDF and upload that file directly."
         )

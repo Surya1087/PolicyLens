@@ -49,7 +49,7 @@ Raw actual local contexts are in
 
 ## Remaining acceptance steps
 
-1. Install and start Ollama, then run `ollama pull qwen2.5:3b`.
+1. Install and start Ollama, then run `ollama pull qwen2.5:1.5b`.
 2. Run the README demonstration with the matching Optima Lite/cataract fixtures.
 3. Run both hosted-model evaluation commands; inspect their CSVs and actual
    raw-output records. Resolve provider limits or real model-output failures

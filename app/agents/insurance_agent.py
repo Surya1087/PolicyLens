@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from prompts.prompt import QA_SYSTEM, QA_TASK
 
-from .base import FactResponse, evidence_confidence, fact_result, json_user, llm_or_default, model_call
+from .base import FactResponse, evidence_confidence, fact_result, json_user, limit_context, llm_or_default, model_call
 
 
 class InsuranceAgent:
@@ -11,7 +11,7 @@ class InsuranceAgent:
         self.llm = llm_or_default(llm)
 
     def run(self, policy_id: str, query: str = "What does this policy say?") -> dict:
-        chunks = self.pipeline.retrieve(policy_id, query, k=6)
+        chunks = self.pipeline.retrieve(policy_id, query, k=4, rerank=False)
         if not chunks:
             confidence = evidence_confidence(chunks, query=query)
             return {
@@ -20,6 +20,7 @@ class InsuranceAgent:
                 "retrieved_contexts": [],
                 "evidence_confidence": confidence,
             }
+        chunks = limit_context(chunks, max_chunks=4, max_chars=5000)
         response = model_call(
             self.llm,
             FactResponse,

@@ -58,7 +58,8 @@ def test_json_response_and_schema_are_validated():
     assert request["json"]["model"] == "qwen2.5:3b"
     assert request["json"]["stream"] is False
     assert request["json"]["format"] == SCHEMA
-    assert request["json"]["options"]["num_predict"] == 768
+    assert request["json"]["options"]["num_ctx"] == 4096
+    assert request["json"]["options"]["num_predict"] == 512
     assert '"answer"' in request["json"]["messages"][0]["content"]
 
 

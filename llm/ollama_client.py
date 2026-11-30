@@ -41,7 +41,7 @@ class OllamaClient:
             "stream": False,
             "format": schema,
             "keep_alive": "5m",
-            "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 768},
+            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 512},
             "messages": [
                 {"role": "system", "content": system + JSON_SCHEMA_INSTRUCTION + json.dumps(schema)},
                 {"role": "user", "content": user},
