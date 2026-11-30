@@ -66,8 +66,9 @@ class OllamaClient:
             raise
         except httpx.ConnectError as exc:
             raise PolicyLensError(
-                "Cannot connect to local Ollama. Install/start Ollama, then run `ollama pull "
-                f"{self.model}`."
+                "Cannot reach Ollama at "
+                f"{self.base_url.rstrip('/')}. Confirm the Ollama service is running and "
+                "OLLAMA_BASE_URL points to its address (default: http://127.0.0.1:11434)."
             ) from exc
         except httpx.TimeoutException as exc:
             raise PolicyLensError("Local Ollama timed out. Try again or use a smaller model.") from exc

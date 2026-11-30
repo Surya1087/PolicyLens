@@ -83,7 +83,7 @@ def test_missing_local_model_has_actionable_error():
 
 def test_ollama_not_running_has_actionable_error():
     client, _ = client_with(httpx.ConnectError("refused"))
-    with pytest.raises(PolicyLensError, match="Install/start Ollama"):
+    with pytest.raises(PolicyLensError, match="OLLAMA_BASE_URL"):
         client.complete_json("system", "user", SCHEMA)
 
 
