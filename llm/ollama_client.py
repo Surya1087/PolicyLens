@@ -41,7 +41,7 @@ class OllamaClient:
             "stream": False,
             "format": schema,
             "keep_alive": "5m",
-            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 512},
+            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 768},
             "messages": [
                 {"role": "system", "content": system + JSON_SCHEMA_INSTRUCTION + json.dumps(schema)},
                 {"role": "user", "content": user},
@@ -53,10 +53,15 @@ class OllamaClient:
                 json=request,
             )
             response.raise_for_status()
-            content = response.json()["message"]["content"]
+            payload = response.json()
+            content = payload["message"]["content"]
             try:
                 value = json.loads(content or "")
             except (TypeError, json.JSONDecodeError) as exc:
+                if payload.get("done_reason") == "length":
+                    raise PolicyLensError(
+                        "Ollama stopped at its response limit before completing JSON. Try a shorter question."
+                    ) from exc
                 raise PolicyLensError("Ollama returned malformed JSON.") from exc
             errors = schema_errors(value, schema, root=schema)
             if errors:

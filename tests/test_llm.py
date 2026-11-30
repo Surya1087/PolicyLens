@@ -8,8 +8,8 @@ from rag.models import PolicyLensError
 
 
 class FakeResponse:
-    def __init__(self, content=None, status_code=200):
-        self.payload = {"message": {"content": content}}
+    def __init__(self, content=None, status_code=200, done_reason=None):
+        self.payload = {"message": {"content": content}, "done_reason": done_reason}
         self.status_code = status_code
         self.request = httpx.Request("POST", "http://127.0.0.1:11434/api/chat")
 
@@ -59,13 +59,19 @@ def test_json_response_and_schema_are_validated():
     assert request["json"]["stream"] is False
     assert request["json"]["format"] == SCHEMA
     assert request["json"]["options"]["num_ctx"] == 4096
-    assert request["json"]["options"]["num_predict"] == 512
+    assert request["json"]["options"]["num_predict"] == 768
     assert '"answer"' in request["json"]["messages"][0]["content"]
 
 
 def test_malformed_json_is_rejected():
     client, _ = client_with(FakeResponse("not-json"))
     with pytest.raises(PolicyLensError, match="malformed JSON"):
+        client.complete_json("system", "user", SCHEMA)
+
+
+def test_truncated_json_has_output_limit_diagnostic():
+    client, _ = client_with(FakeResponse('{"answer":', done_reason="length"))
+    with pytest.raises(PolicyLensError, match="response limit"):
         client.complete_json("system", "user", SCHEMA)
 
 

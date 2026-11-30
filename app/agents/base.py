@@ -37,12 +37,19 @@ SummaryTopic = Literal[
 ]
 
 
+class SummaryCitation(StrictModel):
+    id: str
+    quote: str = Field(min_length=1, max_length=300)
+
+
 class SummaryFact(Fact):
+    statement: str = Field(min_length=1, max_length=240)
+    citations: list[SummaryCitation] = Field(min_length=1, max_length=1)
     topic: SummaryTopic
 
 
 class SummaryResponse(StrictModel):
-    items: list[SummaryFact] = Field(max_length=10)
+    items: list[SummaryFact] = Field(max_length=3)
 
 
 def llm_or_default(llm: Any | None) -> Any:
