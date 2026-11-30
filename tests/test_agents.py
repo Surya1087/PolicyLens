@@ -66,16 +66,28 @@ def test_question_removes_statement_with_unverified_number():
 
 def test_summary_retrieves_multiple_facets():
     llm = FakeLLM([{"items": [
-        {"topic": "Coverage and benefits", "statement": "The policy includes listed hospital benefits.", "citations": [{"id": "c1", "quote": "deductible is INR 5,000"}]},
+        {"topic": "Coverage and benefits", "statement": "The policy includes listed hospital benefits.", "citations": [{"id": "c2", "quote": "listed hospital benefits"}]},
         {"topic": "Costs and limits", "statement": "A deductible applies.", "citations": [{"id": "c1", "quote": "deductible is INR 5,000"}]},
     ]}])
-    pipeline = Pipeline()
+    pipeline = Pipeline([chunk(), chunk("c2", "The policy includes listed hospital benefits.")])
     result = Router(pipeline, llm).run("Executive Summary", policy_id="p1")
     from app.agents.summary_agent import SUMMARY_FACETS
     assert len(pipeline.calls) == len(SUMMARY_FACETS)
     assert {call[1] for call in pipeline.calls} == set(SUMMARY_FACETS)
     assert all(call[3] is False for call in pipeline.calls)
     assert result["answer"].index("### Coverage and benefits") < result["answer"].index("### Costs and limits")
+
+
+def test_summary_places_hospital_notification_under_claim_steps():
+    notice = chunk("notice", "For hospitalization, intimation should be given immediately and within 24 hours of admission.")
+    llm = FakeLLM([{"items": [{
+        "topic": "Exclusions and waiting periods",
+        "statement": "For hospitalization, notify the company immediately and within 24 hours of admission.",
+        "citations": [{"id": "notice", "quote": "intimation should be given immediately and within 24 hours of admission"}],
+    }]}])
+    result = Router(Pipeline([notice]), llm).run("Executive Summary", policy_id="p1")
+    assert "### Claims and next steps" in result["answer"]
+    assert "### Exclusions and waiting periods" not in result["answer"]
 
 
 def test_risk_scans_every_chunk_and_reports_partial_state():

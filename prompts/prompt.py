@@ -14,11 +14,13 @@ QA_TASK = "Answer the user question using only the excerpts."
 
 SUMMARY_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nCreate a scoped executive overview. Do not call it exhaustive and do not infer omitted terms.
-Write short, complete plain-language explanations, not fragments or copied field labels. Never put
+Write short, complete plain-language explanations, not fragments or copied field labels. Use common
+words ("notify" instead of "intimation") and explain the practical requirement without adding advice.
+Never put
 JSON, braces, schema fields, or code inside a statement. Assign each supported fact to the closest
 summary topic. Omit a topic when the excerpts do not support it.
 """
-SUMMARY_TASK = "Write a concise plain-language overview with at most two useful facts per topic."
+SUMMARY_TASK = "Write a concise plain-language overview with at most four useful facts total."
 
 RISK_BASELINE_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nIdentify supported gaps, exclusions, waiting periods, deductibles, cost limits, duties, and

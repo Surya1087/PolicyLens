@@ -17,6 +17,31 @@ SUMMARY_TOPIC_ORDER = (
     "Claims and next steps",
     "Policy details",
 )
+CLAIM_TERMS = (
+    "claim", "intimation", "notify", "notification", "admission", "hospitalization",
+    "cashless", "reimbursement", "pre-authorisation", "pre-authorization",
+)
+EXCLUSION_TERMS = (
+    "excluded", "exclusion", "not covered", "waiting period",
+)
+LIMIT_TERMS = (
+    "sum insured", "premium", "deductible", "co-payment", "copayment",
+    "sub-limit", "sublimit", "maximum limit", "per day limit",
+)
+
+
+def _evidence_topic(item) -> str:
+    """Keep summary headings aligned with the exact passages cited by the model."""
+    quotes = " ".join(citation.quote for citation in item.citations).casefold()
+    statement = item.statement.casefold()
+    evidence = f"{quotes} {statement}"
+    if any(term in evidence for term in CLAIM_TERMS):
+        return "Claims and next steps"
+    if any(term in evidence for term in EXCLUSION_TERMS):
+        return "Exclusions and waiting periods"
+    if any(term in evidence for term in LIMIT_TERMS):
+        return "Costs and limits"
+    return item.topic
 
 
 class SummaryAgent:
@@ -37,6 +62,10 @@ class SummaryAgent:
             SUMMARY_SYSTEM,
             json_user(SUMMARY_TASK, chunks, requested_focus=query),
         )
+        response.items = [
+            item.model_copy(update={"topic": _evidence_topic(item)})
+            for item in response.items
+        ]
         response.items.sort(key=lambda item: SUMMARY_TOPIC_ORDER.index(item.topic))
         return fact_result(
             response.items,
