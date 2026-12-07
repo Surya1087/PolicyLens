@@ -9,7 +9,7 @@ PolicyLens explains uploaded insurance documents with page-cited evidence. Its c
 
 The source, UI, 11 reference insurance PDFs, 12 synthetic medical bills, test suite, and evaluation runners are included. See `docs/validation.md` for checks actually performed.
 
-**AI generation runs locally with Ollama; no hosted API key or provider quota is required.** Download the model once before use. Passing automated tests is not a guarantee of clinical, legal, or model accuracy.
+**Ask a question and Quick summary work without Ollama:** they return concise excerpts from the indexed policy with page citations. Risk review, bill extraction, and policy comparison still use Ollama. No hosted API key or provider quota is required.
 
 ## 1. Open locally in VS Code
 
@@ -46,7 +46,7 @@ In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` 
 ### Local Ollama setup
 
 1. Install Ollama for macOS/Linux/Windows from <https://ollama.com/download>.
-2. Start Ollama and download the default model:
+2. To use Risk Review, Bill Check, or Compare Policies, start Ollama and download the optional model:
 
    ```bash
    ollama pull qwen2.5:1.5b
@@ -85,7 +85,8 @@ The cataract bill says **phacoemulsification**, not cataract. Clinical query exp
 - Digital PDF parsing with physical-page provenance, page-local overlapping chunks, normalized local embeddings, and persistent policy-isolated Chroma retrieval.
 - Free/local hybrid retrieval combines BM25 keyword matching with normalized vector search, reciprocal-rank fusion, and an optional local cross-encoder reranker.
 - Evidence confidence metadata identifies weak or limited local support without claiming model certainty.
-- Grounded Q&A; an on-demand, topic-grouped plain-language summary of benefits, optional covers, exclusions, numbers and claim steps; cited comparison of two policies.
+- Ollama-free Q&A and Quick summary return the closest policy passages with physical-page sources; common notification wording is lightly simplified.
+- Ollama-based risk review, bill extraction, and cited comparison are optional advanced analyses.
 - Risk review of waiting periods, deductibles, exclusions and limitations. A full extracted-text regex scan finds discretionary language, followed by batched LLM confirmation and explanations.
 - Strict JSON bill extraction: procedure/diagnosis, date, amount, currency, hospital and explicitly stated network status. Each field must carry matching source-page evidence; unsupported fields become `null`.
 - Safe claim cross-checks: the model selects predefined clause topics and verbatim citations. **The application—not generated prose—renders the findings.** Only exact quotations from retrieved passages survive validation; `claim_status` is always `not_assessed`.
@@ -132,7 +133,7 @@ policylens/
   requirements-lock.txt      # Resolved dependency snapshot for reproduction
 ```
 
-Flow: **PDF → page text → chunks → local embeddings → policy-filtered Chroma → agent prompt → local Ollama JSON → schema/evidence checks → cited UI output**.
+Core Q&A/summary flow: **PDF → page text → chunks → local embeddings → hybrid retrieval → exact matching policy sentences → cited UI output**. Optional advanced analyses use local Ollama JSON with schema/evidence validation.
 
 Claim flow reuses the **same** retrieval pipeline after bill extraction. It never creates a second embedding system. Every agent has `__init__(pipeline, llm=None)` and `.run(...)`; `Router.run(route, **kwargs)` chooses the agent. See `rag/API.md` for the retrieval contract.
 
@@ -162,7 +163,7 @@ This is a small, development-time labelled suite, not an independent clinical va
 
 ## Privacy, safety and limitations
 
-- **Local processing:** policy passages and uploaded bill text are sent only to the local Ollama service for AI analysis. Embedding and reranker model downloads require internet initially. Avoid real health identifiers in demonstrations.
+- **Local processing:** Q&A and summaries do not send policy text to an LLM. Ollama-dependent advanced analyses send text only to the local Ollama service. Embedding and reranker model downloads require internet initially. Avoid real health identifiers in demonstrations.
 - The UI keeps uploaded original bytes in session memory, but extracted policy text and embeddings persist in `.local_data/sessions/`. CLI evaluation uses `.local_data/chroma/`. These files are **not encrypted**. “Clear on-screen session” does not erase disk files. Stop Streamlit and delete `.local_data/` when you want to erase local indexes; delete any exported JSON reports separately.
 - API keys load only from environment/local `.env`. No key is written into output or logged. Streamlit usage telemetry, Chroma analytics, RAGAS tracking and LangSmith tracing are disabled by this application.
 - Physical page numbers are exact; headings are best-effort extracted strings, not invented section numbers. Source-page text is available for inspection. PDF table extraction can scramble layout, so always verify numeric context in the original PDF.

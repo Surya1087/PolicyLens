@@ -39,36 +39,28 @@ class FakeLLM:
         return self.responses.pop(0)
 
 
-def test_question_keeps_only_exact_supported_citations():
-    llm = FakeLLM([{"items": [
-        {"statement": "A deductible applies.", "citations": [{"id": "c1", "quote": "deductible is INR 5,000"}]},
-        {"statement": "Unlimited benefit.", "citations": [{"id": "missing", "quote": "unlimited"}]},
-    ]}])
+def test_question_answers_from_retrieved_excerpt_without_calling_model():
+    llm = FakeLLM([])
     pipeline = Pipeline()
     result = InsuranceAgent(pipeline, llm).run("p1", "deductible?")
-    assert "A deductible applies" in result["answer"]
-    assert "Unlimited" not in result["answer"]
+    assert "The policy says:" in result["answer"]
+    assert "deductible is INR 5,000" in result["answer"]
     assert [source["id"] for source in result["sources"]] == ["c1"]
     assert [context["id"] for context in result["retrieved_contexts"]] == ["c1"]
-    assert result["warnings"]
+    assert llm.calls == []
     assert pipeline.calls == [("p1", "deductible?", 4, False)]
 
 
-def test_question_removes_statement_with_unverified_number():
-    llm = FakeLLM([{"items": [{
-        "statement": "The waiting period is 36 months.",
-        "citations": [{"id": "c1", "quote": "The deductible is INR 5,000."}],
-    }]}])
+def test_question_never_invents_numbers_when_no_matching_sentence():
+    llm = FakeLLM([])
     result = InsuranceAgent(Pipeline(), llm).run("p1", "waiting period?")
     assert "36 months" not in result["answer"]
-    assert result["evidence_confidence"]["level"] in {"low", "medium", "high"}
+    assert "The deductible is INR 5,000" in result["answer"]
+    assert llm.calls == []
 
 
-def test_summary_retrieves_multiple_facets():
-    llm = FakeLLM([{"items": [
-        {"topic": "Coverage and benefits", "statement": "The policy includes listed hospital benefits.", "citations": [{"id": "c2", "quote": "listed hospital benefits"}]},
-        {"topic": "Costs and limits", "statement": "A deductible applies.", "citations": [{"id": "c1", "quote": "deductible is INR 5,000"}]},
-    ]}])
+def test_summary_uses_multiple_facets_without_calling_model():
+    llm = FakeLLM([])
     pipeline = Pipeline([chunk(), chunk("c2", "The policy includes listed hospital benefits.")])
     result = Router(pipeline, llm).run("Executive Summary", policy_id="p1")
     from app.agents.summary_agent import SUMMARY_FACETS
@@ -76,17 +68,18 @@ def test_summary_retrieves_multiple_facets():
     assert {call[1] for call in pipeline.calls} == set(SUMMARY_FACETS)
     assert all(call[3] is False for call in pipeline.calls)
     assert result["answer"].index("### Coverage and benefits") < result["answer"].index("### Costs and limits")
+    assert llm.calls == []
 
 
 def test_summary_places_hospital_notification_under_claim_steps():
-    notice = chunk("notice", "For hospitalization, intimation should be given immediately and within 24 hours of admission.")
-    llm = FakeLLM([{"items": [{
-        "topic": "Exclusions and waiting periods",
-        "statement": "For hospitalization, notify the company immediately and within 24 hours of admission.",
-        "citations": [{"id": "notice", "quote": "intimation should be given immediately and within 24 hours of admission"}],
-    }]}])
-    result = Router(Pipeline([notice]), llm).run("Executive Summary", policy_id="p1")
+    notice = chunk(
+        "notice",
+        "In the event of hospitalization of insured person, intimation should be given to the Company immediately, however, within 24 hrs from the time of admission.",
+    )
+    result = Router(Pipeline([notice])).run("Executive Summary", policy_id="p1")
     assert "### Claims and next steps" in result["answer"]
+    assert "notify" in result["answer"]
+    assert "no later than 24 hours after admission" in result["answer"]
     assert "### Exclusions and waiting periods" not in result["answer"]
 
 

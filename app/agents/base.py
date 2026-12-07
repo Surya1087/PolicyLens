@@ -190,6 +190,93 @@ def evidence_confidence(chunks: Iterable[Chunk], *, query: str = "") -> dict:
     }
 
 
+def plain_language_sentence(sentence: str) -> str:
+    """Translate a few common insurance phrases without changing their meaning."""
+    sentence = re.sub(
+        r"in the event of hospitalization of (?:the )?insured person",
+        "if the insured person is hospitalized",
+        sentence,
+        flags=re.IGNORECASE,
+    )
+    sentence = re.sub(
+        r"intimation should be given to the company",
+        "notify the insurer",
+        sentence,
+        flags=re.IGNORECASE,
+    )
+    sentence = re.sub(
+        r"however,\s*within\s+(\d+)\s*hrs?\s+from the time of admission",
+        r"but no later than \1 hours after admission",
+        sentence,
+        flags=re.IGNORECASE,
+    )
+    sentence = re.sub(r"\bhrs?\b", "hours", sentence, flags=re.IGNORECASE)
+    return sentence
+
+
+_ANSWER_STOP_WORDS = {
+    "about", "after", "all", "am", "an", "and", "are", "as", "at", "be", "been",
+    "before", "can", "does", "for", "from", "how", "in", "is", "it", "me", "of",
+    "on", "or", "please", "policy", "tell", "that", "the", "this", "to", "was",
+    "what", "when", "where", "which", "who", "why", "with", "would",
+}
+_BOILERPLATE_TERMS = (
+    "in witness whereof", "authorized signatory", "authorised signatory",
+    "registered office", "corporate office", "toll free", "website:", "cin :",
+    "entered by", "approved by",
+)
+
+
+def evidence_sentences(text: str) -> list[str]:
+    """Split retrieved text into displayable passages, excluding common PDF boilerplate."""
+    candidates = re.split(r"(?<=[.!?])\s+|\n+", text)
+    sentences = []
+    for candidate in candidates:
+        sentence = re.sub(r"\s+", " ", candidate).strip(" \t\r\n-:;")
+        lowered = sentence.casefold()
+        if not 20 <= len(sentence) <= 500 or not re.search(r"[A-Za-z]{3}", sentence):
+            continue
+        if any(term in lowered for term in _BOILERPLATE_TERMS):
+            continue
+        sentences.append(sentence)
+    return sentences
+
+
+def query_terms(query: str) -> set[str]:
+    return {
+        term for term in re.findall(r"[a-z0-9]+", query.casefold())
+        if len(term) > 2 and term not in _ANSWER_STOP_WORDS
+    }
+
+
+def sentence_match_score(sentence: str, terms: set[str]) -> int:
+    lowered = sentence.casefold()
+    return sum(bool(re.search(rf"\b{re.escape(term)}\b", lowered)) for term in terms)
+
+
+def extractive_result(
+    chunks: Iterable[Chunk],
+    *,
+    answer: str,
+    empty: str,
+    extras: dict | None = None,
+    retrieved: Iterable[Chunk] | None = None,
+) -> dict:
+    """Build an answer from exact retrieved policy text without any generation model."""
+    chunk_list = list(chunks)
+    result = {
+        "answer": answer or empty,
+        "sources": [chunk_dict(chunk) for chunk in chunk_list],
+        "retrieved_contexts": [
+            chunk_dict(chunk)
+            for chunk in unique_chunks(retrieved if retrieved is not None else chunk_list)
+        ],
+    }
+    if extras:
+        result.update(extras)
+    return result
+
+
 def json_user(instruction: str, chunks: Iterable[Chunk], **context: Any) -> str:
     return instruction + "\nCONTEXT:\n" + json.dumps(context, ensure_ascii=False) + "\nEXCERPTS:\n" + excerpts(chunks)
 
