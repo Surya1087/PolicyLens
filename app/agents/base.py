@@ -223,7 +223,9 @@ _ANSWER_STOP_WORDS = {
 _BOILERPLATE_TERMS = (
     "in witness whereof", "authorized signatory", "authorised signatory",
     "registered office", "corporate office", "toll free", "website:", "cin :",
-    "entered by", "approved by",
+    "entered by", "approved by", "proposal form", "nominee", "appointee",
+    "dishonor of premium", "dishonour of premium", "void abinitio",
+    "void ab initio", "sector classification", "relationship with nominee",
 )
 
 
@@ -243,10 +245,16 @@ def evidence_sentences(text: str) -> list[str]:
 
 
 def query_terms(query: str) -> set[str]:
-    return {
-        term for term in re.findall(r"[a-z0-9]+", query.casefold())
-        if len(term) > 2 and term not in _ANSWER_STOP_WORDS
-    }
+    terms = set()
+    for term in re.findall(r"[a-z0-9]+", query.casefold()):
+        if len(term) <= 2 or term in _ANSWER_STOP_WORDS:
+            continue
+        terms.add(term)
+        if term.endswith("ies") and len(term) > 4:
+            terms.add(term[:-3] + "y")
+        elif term.endswith("s") and not term.endswith(("ss", "us")) and len(term) > 3:
+            terms.add(term[:-1])
+    return terms
 
 
 def sentence_match_score(sentence: str, terms: set[str]) -> int:

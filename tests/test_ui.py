@@ -68,6 +68,8 @@ def test_question_result_is_kept_separate_from_summary(monkeypatch):
 
     assert app.session_state["results"]["question"]["answer"] == "Ask Question: What is the waiting period?"
     assert "summary" not in app.session_state["results"]
+    assert not app.get("download_button")
+    assert not any("Verified source excerpts" in element.label for element in app.get("expander"))
 
 
 def vars_safe(chunk):

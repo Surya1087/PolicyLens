@@ -54,6 +54,13 @@ def pipeline() -> RAGPipeline:
 
 def display_result(result: dict, key: str) -> None:
     """Render model/document content as text, never HTML or executable links."""
+    if key == "question":
+        with st.container(border=True):
+            st.markdown("#### Answer")
+            st.text(result.get("answer", "No matching policy statement was found."))
+        for source in result.get("sources", []):
+            st.caption(f"Source: {source['source']} · page {source['page']}")
+        return
     confidence = result.get("evidence_confidence")
     if confidence:
         st.caption(
@@ -101,7 +108,7 @@ def display_result(result: dict, key: str) -> None:
             with st.expander("Confirmed ambiguous wording and explanations"):
                 for finding in result["findings"]:
                     st.text(f"{finding.get('excerpt', '')}\n{finding.get('why', '')}")
-    with st.expander(f"📚 Verified source excerpts ({len(result.get('sources', []))})", expanded=True):
+    with st.expander(f"📚 Verified source excerpts ({len(result.get('sources', []))})", expanded=False):
         if not result.get("sources"):
             st.info("No verified citations were produced. Do not infer that a term is absent.")
         for source in result.get("sources", []):

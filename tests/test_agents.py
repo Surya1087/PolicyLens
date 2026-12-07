@@ -54,8 +54,8 @@ def test_question_answers_from_retrieved_excerpt_without_calling_model():
 def test_question_never_invents_numbers_when_no_matching_sentence():
     llm = FakeLLM([])
     result = InsuranceAgent(Pipeline(), llm).run("p1", "waiting period?")
-    assert "36 months" not in result["answer"]
-    assert "The deductible is INR 5,000" in result["answer"]
+    assert result["answer"] == "I couldn't find a matching statement in the retrieved policy text."
+    assert result["sources"] == []
     assert llm.calls == []
 
 
@@ -81,6 +81,21 @@ def test_summary_places_hospital_notification_under_claim_steps():
     assert "notify" in result["answer"]
     assert "no later than 24 hours after admission" in result["answer"]
     assert "### Exclusions and waiting periods" not in result["answer"]
+
+
+def test_summary_omits_schedule_details_and_cheque_boilerplate():
+    schedule = chunk(
+        "schedule",
+        "Please check whether the details given by you about the insured person(s) in the proposal form are incorporated correctly in the policy schedule.",
+    )
+    cheque = chunk(
+        "cheque",
+        "Warranted that in case of dishonor of premium cheque(s), the Company shall not be liable under the policy.",
+    )
+    generic = chunk("generic", "EXCLUSIONS ETC., ATTACHED.")
+    result = Router(Pipeline([schedule, cheque, generic])).run("Executive Summary", policy_id="p1")
+    assert result["answer"] == "No concise, relevant policy passages were found for the summary."
+    assert result["sources"] == []
 
 
 def test_risk_scans_every_chunk_and_reports_partial_state():

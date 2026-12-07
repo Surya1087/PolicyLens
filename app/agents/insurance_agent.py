@@ -33,19 +33,15 @@ class InsuranceAgent:
             for sentence in evidence_sentences(chunk.text)
         ]
         best = max(matches, key=lambda match: (match[0], -match[1]), default=None)
-        if best is None:
-            answer = ""
+        if best is None or (terms and best[0] == 0):
+            answer = "I couldn't find a matching statement in the retrieved policy text."
             cited_chunks = []
-            warning = "No readable policy sentence was found in the retrieved passages."
+            warning = None
         else:
-            score, _, cited_chunk, sentence = best
+            _, _, cited_chunk, sentence = best
             answer = "The policy says:\n“" + plain_language_sentence(sentence) + "”"
             cited_chunks = [cited_chunk]
-            warning = (
-                "No direct keyword match was found; verify this passage against the question."
-                if terms and score == 0
-                else None
-            )
+            warning = None
         result = extractive_result(
             cited_chunks,
             answer=answer,

@@ -11,9 +11,9 @@ from .base import (
 
 
 SUMMARY_FACETS = (
-    "policy coverage benefits inclusions insured events optional covers riders sum insured premium policy period",
+    "policy coverage benefits inclusions insured events treatment hospitalization",
     "exclusions limitations waiting periods limits sublimits deductibles copayments",
-    "claim notification documents process deadlines renewal cancellation duties definitions",
+    "claim notification intimation documents process deadlines cashless reimbursement",
 )
 SUMMARY_TOPICS = (
     ("Claims and next steps", {
@@ -24,15 +24,12 @@ SUMMARY_TOPICS = (
         "excluded", "exclusion", "exclusions", "uncovered", "waiting", "pre-existing",
     }),
     ("Costs and limits", {
-        "sum", "premium", "deductible", "copayment", "co-payment",
-        "sublimit", "sub-limit", "limit", "limits", "maximum",
+        "premium", "deductible", "copayment", "co-payment",
+        "sublimit", "sub-limit", "limit", "limits", "maximum", "sum insured",
     }),
     ("Coverage and benefits", {
-        "coverage", "covered", "benefit", "benefits", "insured", "treatment",
-        "hospital", "hospitalization", "inpatient",
-    }),
-    ("Policy details", {
-        "policy", "period", "renewal", "cancel", "cancellation", "effective",
+        "coverage", "covered", "benefit", "benefits", "treatment",
+        "hospital", "hospitalization", "inpatient", "medical", "surgery",
     }),
 )
 SUMMARY_TOPIC_ORDER = (
@@ -40,7 +37,6 @@ SUMMARY_TOPIC_ORDER = (
     "Costs and limits",
     "Exclusions and waiting periods",
     "Claims and next steps",
-    "Policy details",
 )
 
 
@@ -64,12 +60,23 @@ class SummaryAgent:
         selected: dict[str, tuple[int, int, object, str]] = {}
         for chunk_index, chunk in enumerate(chunks):
             for sentence in evidence_sentences(chunk.text):
+                lowered = sentence.casefold()
+                if any(term in lowered for term in (
+                    "proposal form", "nominee", "appointee", "cheque", "check(s)",
+                    "witness whereof", "authorized signatory", "authorised signatory",
+                    "entered by", "approved by", "details relating to the insured person",
+                    "company shall not be liable under the policy",
+                )):
+                    continue
                 matches = [
                     (sentence_match_score(sentence, terms), topic)
                     for topic, terms in SUMMARY_TOPICS
                 ]
                 score, topic = max(matches, key=lambda match: match[0])
                 if not score:
+                    continue
+                # Prefer informative clauses over generic headings and declarations.
+                if len(sentence.split()) < 4 or sentence.isupper():
                     continue
                 current = selected.get(topic)
                 candidate = (score, -chunk_index, chunk, sentence)
@@ -78,7 +85,7 @@ class SummaryAgent:
 
         selected_topics = [
             topic for topic in SUMMARY_TOPIC_ORDER if topic in selected
-        ][:4]
+        ][:3]
         cited_chunks = unique_chunks(selected[topic][2] for topic in selected_topics)
         lines = []
         for topic in selected_topics:
