@@ -9,7 +9,7 @@ PolicyLens explains uploaded insurance documents with page-cited evidence. Its c
 
 The source, UI, 11 reference insurance PDFs, 12 synthetic medical bills, test suite, and evaluation runners are included. See `docs/validation.md` for checks actually performed.
 
-**Ask a question and Quick summary work without Ollama:** they return concise excerpts from the indexed policy with page citations. Risk review, bill extraction, and policy comparison still use Ollama. No hosted API key or provider quota is required.
+**Live Groq generation and RAGAS scores still require your own free-tier API key.** Missing-key result files explicitly contain `blocked` rows, not invented scores. Passing automated tests is not a guarantee of clinical, legal, or model accuracy. Nothing has been deployed or pushed to GitHub; Git preparation is deferred until you confirm the local run.
 
 ## 1. Open locally in VS Code
 
@@ -43,17 +43,14 @@ If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `p
 
 In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` interpreter.
 
-### Local Ollama setup
+### Free Groq setup
 
-1. Install Ollama for macOS/Linux/Windows from <https://ollama.com/download>.
-2. To use Risk Review, Bill Check, or Compare Policies, start Ollama and download the optional model:
+1. Create a developer account at <https://console.groq.com/> and stay on the **free tier**; do not activate billing. A paid subscription/card is not required for the free developer tier, subject to Groq's current account availability and limits.
+2. Generate a key at <https://console.groq.com/keys>.
+3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. Leave `GROQ_MODEL=llama-3.3-70b-versatile` unless Groq documents a supported free-tier Llama replacement.
+4. Never paste a key into source code, screenshots, evaluation reports, or chat. Never upload `.env`.
 
-   ```bash
-   ollama pull qwen2.5:1.5b
-   ```
-3. Optional: set `POLICYLENS_OLLAMA_MODEL` and `OLLAMA_BASE_URL` in local `.env`. The default endpoint is `http://127.0.0.1:11434`.
-
-The model download is one-time; generation runs locally without API quotas or per-request charges. Model speed and quality depend on your computer's available memory. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
+Indexing and retrieval run without a Groq key. Q&A, summaries, risk explanations, bill extraction and claim clause selection need it. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
 
 ## 2. Run
 
@@ -72,7 +69,8 @@ The first indexing operation downloads the public `sentence-transformers/all-Min
 ### Suggested demonstration
 
 1. Select `OptimaLiteBrochure(6)-775316069816.pdf` in the sidebar and click **Index selected sample**.
-2. Select **Quick summary** to generate an overview when needed, or use **Ask a question** for a focused answer. Summary generation does not start during indexing, so it will not compete with another analysis.
+2. Read the privacy notice and consent before sending text to Groq.
+3. Generate an **Executive Summary**. Ask: “What is the room rent limit?”
 4. Run **Risk Analysis**; inspect the separate ambiguity scan and any partial-review warnings.
 5. In **Check Claim**, choose `health_cataract.pdf`. Optionally provide `2025-06-01` as the fictional policy start date from its test case, then click **Check Claim**.
 6. Inspect extracted bill fields, the cited cataract waiting-period passage (physical page 11), and the unverified date interval. This is not a claim verdict.
@@ -83,10 +81,7 @@ The cataract bill says **phacoemulsification**, not cataract. Clinical query exp
 ## Features
 
 - Digital PDF parsing with physical-page provenance, page-local overlapping chunks, normalized local embeddings, and persistent policy-isolated Chroma retrieval.
-- Free/local hybrid retrieval combines BM25 keyword matching with normalized vector search, reciprocal-rank fusion, and an optional local cross-encoder reranker.
-- Evidence confidence metadata identifies weak or limited local support without claiming model certainty.
-- Ollama-free Q&A and Quick summary return the closest policy passages with physical-page sources; common notification wording is lightly simplified.
-- Ollama-based risk review, bill extraction, and cited comparison are optional advanced analyses.
+- Grounded Q&A; multi-facet summary of benefits, optional covers, exclusions, numbers and claim steps; cited comparison of two policies.
 - Risk review of waiting periods, deductibles, exclusions and limitations. A full extracted-text regex scan finds discretionary language, followed by batched LLM confirmation and explanations.
 - Strict JSON bill extraction: procedure/diagnosis, date, amount, currency, hospital and explicitly stated network status. Each field must carry matching source-page evidence; unsupported fields become `null`.
 - Safe claim cross-checks: the model selects predefined clause topics and verbatim citations. **The application—not generated prose—renders the findings.** Only exact quotations from retrieved passages survive validation; `claim_status` is always `not_assessed`.
@@ -105,7 +100,7 @@ policylens/
     comparison_agent.py
     base.py
     router.py
-  app/ui/streamlit_app.py     # Upload slots, local AI notice, six tabs, source inspection
+  app/ui/streamlit_app.py     # Consent, upload slots, six tabs, source inspection
   rag/
     loader.py                # Bounded PyPDF input and scan warnings
     splitter.py              # LangChain page-local chunking
@@ -115,8 +110,7 @@ policylens/
     rag_pipeline.py          # Shared ingestion/retrieval, clinical query expansion
     bill_extractor.py        # Strict model extraction + evidence validation
     models.py
-  llm/ollama_client.py        # Local Ollama generation and JSON validation
-  llm/schema.py               # Shared JSON Schema validation
+  llm/groq_client.py          # JSON schema instructions/validation, bounded retries
   prompts/prompt.py           # Centralized prompts and safety instructions
   config/                    # Environment settings, curated phrases/synonyms
   evaluation/                # Real-output RAGAS and independent claim metrics
@@ -133,7 +127,7 @@ policylens/
   requirements-lock.txt      # Resolved dependency snapshot for reproduction
 ```
 
-Core Q&A/summary flow: **PDF → page text → chunks → local embeddings → hybrid retrieval → exact matching policy sentences → cited UI output**. Optional advanced analyses use local Ollama JSON with schema/evidence validation.
+Flow: **PDF → page text → chunks → local embeddings → policy-filtered Chroma → agent prompt → Groq JSON → schema/evidence checks → cited UI output**.
 
 Claim flow reuses the **same** retrieval pipeline after bill extraction. It never creates a second embedding system. Every agent has `__init__(pipeline, llm=None)` and `.run(...)`; `Router.run(route, **kwargs)` chooses the agent. See `rag/API.md` for the retrieval contract.
 
@@ -145,17 +139,17 @@ This is a local academic application, not a certified insurer decision engine or
 python -m pytest -q
 python scripts/generate_bills.py
 
-# Real local embeddings/retrieval, with gold bill fields; no hosted key needed:
+# Real local embeddings/retrieval, with gold bill fields; no Groq key needed:
 python -m evaluation.claim_evaluator --mode retrieval-only --output evaluation/results/claim-retrieval
 
-# Real answers + actual retrieved contexts, judged by local Ollama through RAGAS:
+# Real answers + actual retrieved contexts, judged by Groq through RAGAS:
 python -m evaluation.evaluator --mode agent --output evaluation/results/agent
 
 # Actual PDF bill extraction, retrieval and emitted clause citations:
 python -m evaluation.claim_evaluator --mode full --output evaluation/results/claim-full
 ```
 
-The core evaluation contains independent references for Q&A, summary and risk tasks. `test_cases.py` loads **questions and gold references**, not prewritten system answers. The evaluator invokes the real agents and stores the resulting answers and exact contexts in `raw_agent_records.jsonl`. RAGAS uses the locally running Ollama model through its OpenAI-compatible endpoint plus local embeddings.
+The core evaluation contains independent references for Q&A, summary and risk tasks. `test_cases.py` loads **questions and gold references**, not prewritten system answers. The evaluator invokes the real agents and stores the resulting answers and exact contexts in `raw_agent_records.jsonl`. RAGAS uses Groq plus local embeddings explicitly; there is no implicit paid OpenAI judge. OpenAI-related packages may be installed as RAGAS transitive dependencies but are not called by this project.
 
 Each evaluation directory contains `results.csv`, `details.csv` and `aggregates.json`. Blank cells mean **not measured**, not a score of zero. Missing keys or incomplete runs exit with status `2`. Synthetic bill extraction scores, clause retrieval scores and actual quoted-citation scores are kept separate. Negative/insufficient-evidence cases have no invented gold clause; their precision/recall are not applicable.
 
@@ -163,7 +157,7 @@ This is a small, development-time labelled suite, not an independent clinical va
 
 ## Privacy, safety and limitations
 
-- **Local processing:** Q&A and summaries do not send policy text to an LLM. Ollama-dependent advanced analyses send text only to the local Ollama service. Embedding and reranker model downloads require internet initially. Avoid real health identifiers in demonstrations.
+- **Local-first is not fully offline:** selected policy passages and uploaded bill text are sent to Groq when you request AI analysis. Do not use real health identifiers for demonstrations. Review Groq's data policies before sharing sensitive documents.
 - The UI keeps uploaded original bytes in session memory, but extracted policy text and embeddings persist in `.local_data/sessions/`. CLI evaluation uses `.local_data/chroma/`. These files are **not encrypted**. “Clear on-screen session” does not erase disk files. Stop Streamlit and delete `.local_data/` when you want to erase local indexes; delete any exported JSON reports separately.
 - API keys load only from environment/local `.env`. No key is written into output or logged. Streamlit usage telemetry, Chroma analytics, RAGAS tracking and LangSmith tracing are disabled by this application.
 - Physical page numbers are exact; headings are best-effort extracted strings, not invented section numbers. Source-page text is available for inspection. PDF table extraction can scramble layout, so always verify numeric context in the original PDF.
@@ -178,10 +172,10 @@ This is a small, development-time labelled suite, not an independent clinical va
 
 | Symptom | What to do |
 |---|---|
-| Ollama unavailable | Install/start Ollama and run `ollama pull qwen2.5:1.5b`, then retry. |
-| Model not found | Pull the configured model with `ollama pull <model-name>`. |
-| Slow generation or memory pressure | Use a smaller local model such as `qwen2.5:1.5b`, or close other memory-heavy applications. |
-| Model JSON rejected | Retry; unsupported output is deliberately not displayed. Inspect provider/model compatibility if it recurs. |
+| Missing API key | Copy `.env_example` to `.env`, populate `GROQ_API_KEY`, stop and restart Streamlit. |
+| Groq authentication/model error | Check the key and model in your Groq console; keep the account on its free tier. |
+| Rate limit or timeout | Wait for quota recovery and retry manually. SDK retries are bounded; no infinite retry loop. |
+| Model JSON rejected | Retry once; unsupported output is deliberately not displayed. Inspect provider/model compatibility if it recurs. |
 | First indexing cannot download model | Check internet/proxy/certificate setup. Do not disable TLS verification. Hugging Face model download requires internet once. |
 | “No extractable text” | Use a digital PDF; scans are out of scope. |
 | Native library/import error | Recreate a Python 3.11 64-bit venv and install the pinned dependencies; do not mix global packages. |

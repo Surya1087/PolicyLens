@@ -20,8 +20,8 @@ class Pipeline:
         self.calls = []
         self.warnings = warnings or []
 
-    def retrieve(self, policy_id, query, k=6, *, rerank=True):
-        self.calls.append((policy_id, query, k, rerank))
+    def retrieve(self, policy_id, query, k=6):
+        self.calls.append((policy_id, query, k))
         return [c for c in self.chunks if c.policy_id == policy_id]
 
     def get_policy(self, policy_id):
@@ -39,63 +39,26 @@ class FakeLLM:
         return self.responses.pop(0)
 
 
-def test_question_answers_from_retrieved_excerpt_without_calling_model():
-    llm = FakeLLM([])
-    pipeline = Pipeline()
-    result = InsuranceAgent(pipeline, llm).run("p1", "deductible?")
-    assert "The policy says:" in result["answer"]
-    assert "deductible is INR 5,000" in result["answer"]
+def test_question_keeps_only_exact_supported_citations():
+    llm = FakeLLM([{"items": [
+        {"statement": "A deductible applies.", "citations": [{"id": "c1", "quote": "deductible is INR 5,000"}]},
+        {"statement": "Unlimited benefit.", "citations": [{"id": "missing", "quote": "unlimited"}]},
+    ]}])
+    result = InsuranceAgent(Pipeline(), llm).run("p1", "deductible?")
+    assert "A deductible applies" in result["answer"]
+    assert "Unlimited" not in result["answer"]
     assert [source["id"] for source in result["sources"]] == ["c1"]
     assert [context["id"] for context in result["retrieved_contexts"]] == ["c1"]
-    assert llm.calls == []
-    assert pipeline.calls == [("p1", "deductible?", 4, False)]
+    assert result["warnings"]
 
 
-def test_question_never_invents_numbers_when_no_matching_sentence():
-    llm = FakeLLM([])
-    result = InsuranceAgent(Pipeline(), llm).run("p1", "waiting period?")
-    assert result["answer"] == "I couldn't find a matching statement in the retrieved policy text."
-    assert result["sources"] == []
-    assert llm.calls == []
-
-
-def test_summary_uses_multiple_facets_without_calling_model():
-    llm = FakeLLM([])
-    pipeline = Pipeline([chunk(), chunk("c2", "The policy includes listed hospital benefits.")])
-    result = Router(pipeline, llm).run("Executive Summary", policy_id="p1")
+def test_summary_retrieves_multiple_facets():
+    llm = FakeLLM([{"items": []}])
+    pipeline = Pipeline()
+    Router(pipeline, llm).run("Executive Summary", policy_id="p1")
     from app.agents.summary_agent import SUMMARY_FACETS
     assert len(pipeline.calls) == len(SUMMARY_FACETS)
     assert {call[1] for call in pipeline.calls} == set(SUMMARY_FACETS)
-    assert all(call[3] is False for call in pipeline.calls)
-    assert result["answer"].index("### Coverage and benefits") < result["answer"].index("### Costs and limits")
-    assert llm.calls == []
-
-
-def test_summary_places_hospital_notification_under_claim_steps():
-    notice = chunk(
-        "notice",
-        "In the event of hospitalization of insured person, intimation should be given to the Company immediately, however, within 24 hrs from the time of admission.",
-    )
-    result = Router(Pipeline([notice])).run("Executive Summary", policy_id="p1")
-    assert "### Claims and next steps" in result["answer"]
-    assert "notify" in result["answer"]
-    assert "no later than 24 hours after admission" in result["answer"]
-    assert "### Exclusions and waiting periods" not in result["answer"]
-
-
-def test_summary_omits_schedule_details_and_cheque_boilerplate():
-    schedule = chunk(
-        "schedule",
-        "Please check whether the details given by you about the insured person(s) in the proposal form are incorporated correctly in the policy schedule.",
-    )
-    cheque = chunk(
-        "cheque",
-        "Warranted that in case of dishonor of premium cheque(s), the Company shall not be liable under the policy.",
-    )
-    generic = chunk("generic", "EXCLUSIONS ETC., ATTACHED.")
-    result = Router(Pipeline([schedule, cheque, generic])).run("Executive Summary", policy_id="p1")
-    assert result["answer"] == "No concise, relevant policy passages were found for the summary."
-    assert result["sources"] == []
 
 
 def test_risk_scans_every_chunk_and_reports_partial_state():

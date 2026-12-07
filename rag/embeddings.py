@@ -43,8 +43,7 @@ class SentenceTransformerEmbeddings:
                     from sentence_transformers import SentenceTransformer
                 except ImportError as exc:  # pragma: no cover - environment configuration
                     raise PolicyLensError(
-                        f"Embedding support could not be imported: {exc}. "
-                        "Reinstall the pinned dependencies with `python -m pip install -r requirements.txt`."
+                        "Embedding support is unavailable; install sentence-transformers"
                     ) from exc
                 self._model = SentenceTransformer(self.model_name)
         return self._model

@@ -15,11 +15,9 @@ from .constants import (
     DEFAULT_CHUNK_OVERLAP,
     DEFAULT_CHUNK_SIZE,
     DEFAULT_EMBEDDING_MODEL,
-    DEFAULT_OLLAMA_BASE_URL,
-    DEFAULT_OLLAMA_MODEL,
+    DEFAULT_GROQ_MODEL,
     DEFAULT_MAX_PDF_BYTES,
     DEFAULT_RETRIEVAL_K,
-    DEFAULT_RERANKER_MODEL,
 )
 
 
@@ -38,8 +36,8 @@ def _positive_int(name: str, default: int) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    ollama_model: str = field(default_factory=lambda: os.getenv("POLICYLENS_OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL))
-    ollama_base_url: str = field(default_factory=lambda: os.getenv("OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL))
+    groq_api_key: str | None = field(default_factory=lambda: os.getenv("GROQ_API_KEY") or None)
+    groq_model: str = field(default_factory=lambda: os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL))
     data_dir: Path = field(
         default_factory=lambda: Path(os.getenv("POLICYLENS_DATA_DIR", str(PROJECT_ROOT / ".local_data"))).expanduser().resolve()
     )
@@ -57,9 +55,6 @@ class Settings:
     )
     retrieval_k: int = field(
         default_factory=lambda: _positive_int("POLICYLENS_RETRIEVAL_K", DEFAULT_RETRIEVAL_K)
-    )
-    reranker_model: str = field(
-        default_factory=lambda: os.getenv("POLICYLENS_RERANKER_MODEL", DEFAULT_RERANKER_MODEL)
     )
 
     def __post_init__(self) -> None:

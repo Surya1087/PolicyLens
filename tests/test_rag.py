@@ -13,7 +13,6 @@ from rag.models import Chunk, Page, PolicyDocument, PolicyLensError
 from rag.rag_pipeline import RAGPipeline, expand_clinical_query
 from rag.splitter import split_pages
 from rag.vector_store import ChromaVectorStore
-from rag.hybrid import LocalBM25, reciprocal_rank_fusion
 
 
 class FakeModel:
@@ -79,12 +78,6 @@ def test_embeddings_are_lazy_and_injectable():
     assert len(calls) == 1
 
 
-def test_sentence_transformers_imports_with_pinned_dependencies():
-    import sentence_transformers
-
-    assert sentence_transformers.__version__ == "4.1.0"
-
-
 def test_query_expansion_keeps_original_and_adds_synonyms():
     query = "Does phacoemulsification need pre-authorisation?"
     expanded = expand_clinical_query(query)
@@ -120,23 +113,8 @@ def test_loader_rejects_password_protection_and_malformed_input():
     writer.write(protected)
     with pytest.raises(PolicyLensError, match="Encrypted PDF"):
         load_pdf_details(protected.getvalue())
-    with pytest.raises(PolicyLensError, match="does not look like a PDF"):
+    with pytest.raises(PolicyLensError, match="malformed|parsed"):
         load_pdf_details(b"this is not a PDF")
-    with pytest.raises(PolicyLensError, match="Multipart form received"):
-        load_pdf_details(b"--Boundary\r\nContent-Disposition: form-data")
-    pdf = make_pdf("Wrapped policy PDF")
-    multipart_pdf = (
-        b"--Boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"policy.pdf\"\r\n"
-        b"Content-Type: application/pdf\r\n\r\n"
-        + pdf
-        + b"\r\n--Boundary--\r\n"
-    )
-    loaded = load_pdf_details(multipart_pdf)
-    assert loaded.content == pdf
-    assert loaded.filename == "policy.pdf"
-    assert "Wrapped policy PDF" in loaded.pages[0].text
-    with pytest.raises(PolicyLensError, match="no readable PDF file"):
-        load_pdf_details(b"--Boundary\r\nContent-Disposition: form-data")
 
 
 def test_splitter_is_page_local_and_stable():
@@ -171,20 +149,6 @@ def test_pipeline_uses_policy_filter_and_needs_no_llm(tmp_path):
 def test_invalid_settings_reject_overlap(tmp_path):
     with pytest.raises(ValueError, match="overlap"):
         Settings(data_dir=tmp_path, chunk_size=10, chunk_overlap=10)
-
-
-def test_bm25_retrieves_exact_keywords_and_rrf_deduplicates():
-    policy_id = "policy-one"
-    chunks = [
-        Chunk("k1", policy_id, "Room rent limit is INR 5,000 per day.", 1, "", "policy.pdf"),
-        Chunk("k2", policy_id, "Hospitalisation exclusions and waiting periods.", 2, "", "policy.pdf"),
-        Chunk("k3", policy_id, "The policy premium is payable annually.", 3, "", "policy.pdf"),
-    ]
-    matches = LocalBM25(chunks).retrieve("room rent limit", 2)
-    assert matches[0].id == "k1"
-    fused = reciprocal_rank_fusion([[chunks[0], chunks[1]], [chunks[1], chunks[2]]])
-    assert len(fused) == 3
-    assert fused.count(chunks[1]) == 1
 
 
 def test_chroma_persists_metadata_and_never_mingles_policies(tmp_path):

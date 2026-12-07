@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import sys
-import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -54,19 +52,6 @@ def pipeline() -> RAGPipeline:
 
 def display_result(result: dict, key: str) -> None:
     """Render model/document content as text, never HTML or executable links."""
-    if key == "question":
-        with st.container(border=True):
-            st.markdown("#### Answer")
-            st.text(result.get("answer", "No matching policy statement was found."))
-        for source in result.get("sources", []):
-            st.caption(f"Source: {source['source']} · page {source['page']}")
-        return
-    confidence = result.get("evidence_confidence")
-    if confidence:
-        st.caption(
-            f"Evidence confidence: {confidence['level']} "
-            f"(score {confidence['score']:.2f}; {confidence['retrieved_chunks']} retrieved chunk(s))."
-        )
     for warning in result.get("warnings", []) + result.get("bill_warnings", []):
         st.warning(warning)
     if "bill_fields" in result:
@@ -80,23 +65,8 @@ def display_result(result: dict, key: str) -> None:
         st.caption("Verify these extracted values against your bill. A missing value is not inferred.")
         st.subheader("Clause cross-check — no decision")
     with st.container(border=True):
-        title = {
-            "summary": "Executive summary",
-            "question": "Answer to your question",
-            "risk": "Review findings",
-            "claim": "Claim document cross-check",
-            "comparison": "Policy comparison",
-        }.get(key, "Plain-language result")
-        st.markdown(f"#### {title}")
-        answer = result.get("answer", "No supported answer was returned.")
-        if key == "summary":
-            for line in answer.splitlines():
-                if line.startswith("### "):
-                    st.markdown(f"**{line[4:]}**")
-                elif line:
-                    st.text(re.sub(r"\s+\[[^\]]+\]", "", line.removeprefix("- ")))
-        else:
-            st.text(answer)
+        st.markdown("#### Your plain-language result")
+        st.text(result.get("answer", "No supported answer was returned."))
     if result.get("scope"):
         st.caption(result["scope"])
     if "scan" in result:
@@ -108,7 +78,7 @@ def display_result(result: dict, key: str) -> None:
             with st.expander("Confirmed ambiguous wording and explanations"):
                 for finding in result["findings"]:
                     st.text(f"{finding.get('excerpt', '')}\n{finding.get('why', '')}")
-    with st.expander(f"📚 Verified source excerpts ({len(result.get('sources', []))})", expanded=False):
+    with st.expander(f"📚 Verified source excerpts ({len(result.get('sources', []))})", expanded=True):
         if not result.get("sources"):
             st.info("No verified citations were produced. Do not infer that a term is absent.")
         for source in result.get("sources", []):
@@ -116,8 +86,7 @@ def display_result(result: dict, key: str) -> None:
             st.code(source["id"], language=None)
             st.text(source["text"])
     st.download_button(
-        "Download this analysis (JSON) — private medical/policy data",
-        json.dumps(result, indent=2, ensure_ascii=False),
+        "Download this analysis (JSON)", json.dumps(result, indent=2, ensure_ascii=False),
         file_name=f"policylens-{key}.json", mime="application/json", key=f"download-{key}",
     )
     st.caption("Downloads may contain medical information. Keep them private.")
@@ -134,7 +103,7 @@ def action_intro(title: str, description: str, note: str | None = None) -> None:
 def analyze(route: str, result_key: str, **kwargs) -> None:
     st.session_state.results.pop(result_key, None)
     try:
-        with st.spinner("Preparing your results. This may take a little while…"):
+        with st.spinner("Retrieving policy clauses and validating the analysis…"):
             result = Router(pipeline()).run(route, **kwargs)
         st.session_state.results[result_key] = result
     except PolicyLensError as exc:
@@ -177,20 +146,14 @@ def main() -> None:
         if st.button("Use selected brochure", disabled=sample is None, use_container_width=True):
             ingest(sample, sample.name, "policy")
         st.caption("Digital text PDFs only · 25 MB maximum · Scanned images are not supported.")
-        with st.expander("Privacy & data processing"):
-            st.info("Your document stays on this device and is not sent to an external AI service.")
-            st.caption("Analysis may take a little longer on some devices.")
-            delete_confirm = st.checkbox("I understand this permanently deletes local indexes.", key="delete_confirm")
-            if st.button("Delete local PolicyLens data", disabled=not delete_confirm, use_container_width=True):
-                try:
-                    shutil.rmtree(settings.data_dir)
-                    st.session_state.clear()
-                    st.success("Local PolicyLens data was deleted.")
-                    st.rerun()
-                except FileNotFoundError:
-                    st.info("No local PolicyLens data directory exists.")
-                except OSError as exc:
-                    st.error(f"Local data could not be deleted: {exc}")
+        with st.expander("Privacy & AI access"):
+            st.caption(f"AI access details (advanced) · Model: {settings.groq_model}")
+            if settings.groq_api_key:
+                st.success("Local API key is configured (not yet verified).")
+            else:
+                st.info("Add GROQ_API_KEY to your local .env, then restart Streamlit. Local indexing works without a key.")
+            consent = st.checkbox("I consent to sending relevant policy text and, for Claim Check, bill text to Groq.", key="consent")
+            st.caption("No OCR, paid API, or cloud vector database. Groq generation is an external network request. Avoid real patient identifiers in demonstrations.")
             if st.button("Clear on-screen session", use_container_width=True):
                 st.session_state.clear()
                 st.rerun()
@@ -217,27 +180,26 @@ def main() -> None:
         left.metric("Pages", len(policy.pages))
         middle.metric("Passages ready", len(policy.chunks))
         right.metric("Privacy", "Local index")
+    enabled = bool(settings.groq_api_key and consent)
+    if not enabled:
+        st.info("To generate an answer, add your local Groq key and confirm the privacy consent in the sidebar. You can still inspect source pages.")
     tabs = st.tabs(["🧾 Quick summary", "💬 Ask a question", "🔎 Find things to review", "🏥 Check a bill", "⚖️ Compare policies", "📄 Read source pages"])
     with tabs[0]:
-        action_intro(
-            "Executive summary",
-            "Create a short overview of the policy's key terms.",
-            "This is a scoped summary, not an exhaustive contract review.",
-        )
-        if st.button("Generate summary", type="primary"):
+        action_intro("Executive summary", "Get the key benefits, limits, and next steps in a quick overview.", "This is a scoped summary, not an exhaustive contract review.")
+        if st.button("Generate summary", disabled=not enabled, type="primary"):
             analyze("Executive Summary", "summary", policy_id=policy.policy_id)
         if "summary" in st.session_state.results:
             display_result(st.session_state.results["summary"], "summary")
     with tabs[1]:
-        action_intro("Ask a question", "This is the second tab. Ask about benefits, exclusions, numbers, or what to do next.")
+        action_intro("Ask a question", "Ask about benefits, exclusions, numbers, or what to do next.")
         question = st.text_area("Your question", placeholder="For example: Is there a waiting period for hospital treatment?", max_chars=2000, key="question")
-        if st.button("Get an answer", disabled=not question.strip(), type="primary"):
+        if st.button("Get an answer", disabled=not enabled or not question.strip(), type="primary"):
             analyze("Ask Question", "question", policy_id=policy.policy_id, query=question.strip())
         if "question" in st.session_state.results:
             display_result(st.session_state.results["question"], "question")
     with tabs[2]:
         action_intro("Review possible risks", "Find limitations and discretionary wording that may deserve a closer look.", "This scan highlights wording to discuss; it does not decide whether a risk applies to you.")
-        if st.button("Scan for risks", type="primary"):
+        if st.button("Scan for risks", disabled=not enabled, type="primary"):
             analyze("Risk Analysis", "risk", policy_id=policy.policy_id)
         if "risk" in st.session_state.results:
             display_result(st.session_state.results["risk"], "risk")
@@ -257,7 +219,7 @@ def main() -> None:
         if signature != st.session_state.get("bill_signature"):
             st.session_state.results.pop("claim", None)
             st.session_state.bill_signature = signature
-        if st.button("Check Claim", disabled=source is None, type="primary"):
+        if st.button("Check Claim", disabled=not enabled or source is None, type="primary"):
             analyze("Claim Check", "claim", policy_id=policy.policy_id, bill_source=source, policy_start_date=start_iso)
         if "claim" in st.session_state.results:
             display_result(st.session_state.results["claim"], "claim")
@@ -269,7 +231,7 @@ def main() -> None:
         policy_b = st.session_state.get("policy_b")
         if policy_b:
             st.caption(f"Comparison document: {policy_b.filename}")
-        if st.button("Compare policies", disabled=policy_b is None, type="primary"):
+        if st.button("Compare policies", disabled=not enabled or policy_b is None, type="primary"):
             analyze("Compare Policies", "comparison", policy_id=policy.policy_id, policy_id_b=policy_b.policy_id)
         if "comparison" in st.session_state.results:
             display_result(st.session_state.results["comparison"], "comparison")

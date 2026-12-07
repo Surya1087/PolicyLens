@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from email import policy as email_policy
-from email.parser import BytesParser
 from io import BytesIO
 from os import PathLike
 from pathlib import Path
@@ -21,35 +19,6 @@ class LoadedPDF:
     warnings: list[str]
     content: bytes
     filename: str
-
-
-def _is_pdf(data: bytes) -> bool:
-    return data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"%PDF-")
-
-
-def _extract_multipart_pdf(data: bytes) -> tuple[bytes, str | None]:
-    first_line, separator, _ = data.partition(b"\r\n")
-    if not separator:
-        first_line, separator, _ = data.partition(b"\n")
-    boundary = first_line[2:] if first_line.startswith(b"--") else b""
-    if not separator or not boundary or len(boundary) > 70 or not boundary.isascii():
-        raise PolicyLensError(
-            "Multipart form received instead of a PDF. Choose the PDF file in the upload control."
-        )
-    headers = (
-        b"Content-Type: multipart/form-data; boundary="
-        + boundary
-        + b"\r\nMIME-Version: 1.0\r\n\r\n"
-    )
-    message = BytesParser(policy=email_policy.default).parsebytes(headers + data)
-    if message.is_multipart():
-        for part in message.iter_parts():
-            payload = part.get_payload(decode=True)
-            if isinstance(payload, bytes) and _is_pdf(payload):
-                return payload, part.get_filename()
-    raise PolicyLensError(
-        "Multipart form received, but it contains no readable PDF file. Choose the original PDF in the upload control."
-    )
 
 
 def _read_bounded(source: bytes | bytearray | PathLike[str] | str | BinaryIO, limit: int) -> tuple[bytes, str]:
@@ -109,13 +78,6 @@ def load_pdf_details(
     """Load a PDF and return pages, warnings, bytes, and its display filename."""
 
     data, inferred_name = _read_bounded(source, max_bytes)
-    multipart_filename = None
-    if data.startswith(b"--"):
-        data, multipart_filename = _extract_multipart_pdf(data)
-    if not _is_pdf(data):
-        raise PolicyLensError(
-            "The uploaded file does not look like a PDF. Re-download the original PDF and upload that file directly."
-        )
     try:
         from pypdf import PdfReader
         from pypdf.errors import PdfReadError
@@ -167,7 +129,7 @@ def load_pdf_details(
         pages=pages,
         warnings=warnings,
         content=data,
-        filename=Path(filename).name if filename else multipart_filename or inferred_name,
+        filename=Path(filename).name if filename else inferred_name,
     )
 
 
