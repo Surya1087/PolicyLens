@@ -11,7 +11,7 @@ POLICYLENS_PRIVATE_READY = "yes"
 
 This flag enables the UI. It does **not** authenticate viewers or check sharing settings. Remove it and restart before changing visibility. Never put provider keys in Git. Passage search needs no provider keys.
 
-5. Confirm the signed-out window still cannot reach uploads. In the owner session select Optima Lite, find key passages and search Pages for “cataract”. Clear the session under Privacy & AI.
+5. Confirm the signed-out window still cannot reach uploads. In the owner session select Optima Lite, show key details and search Pages for “cataract”. Clear the session under Privacy & AI.
 
 ## Resource limits
 

@@ -47,7 +47,7 @@ In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` 
 
 ### Try passage mode first
 
-Skip Groq setup and open the app using the command below. Index Optima Lite and search for cataract surgery. Try the synthetic cataract bill. The app shows retrieved passages with page numbers and makes no Groq requests. Search matches can be unrelated. Verify the complete clause before relying on it.
+Skip Groq setup and open the app using the command below. Index Optima Lite and search for cataract surgery. Try the synthetic cataract bill. Local reading recognises selected schedule fields and clause patterns. Ask shows only matching details or reports when it cannot verify an answer. Expand the quotation to check it or open Pages to read the full text. The optional JSON download retains raw retrieval records. Verify the complete clause before relying on it.
 
 The interactive app uses local MiniLM + BM25 hybrid retrieval and rule-based parsing on the machine running Streamlit. For bills, use one labelled line per field, for example:
 
@@ -64,7 +64,7 @@ Repeated procedure lines require manual review. Scanned, itemized and unlabelled
 3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. Leave `GROQ_MODEL=llama-3.3-70b-versatile` unless Groq documents a supported free-tier Llama replacement.
 4. Never paste a key into source code, screenshots, evaluation reports, or chat. Never upload `.env`.
 
-After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. If generation fails, the UI shows source passages. The optional demo backup below can make one additional request. Open **Check each statement against its quotation** to inspect accepted explanations alongside the cited page. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
+After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. If generation fails, the UI uses local reading rules. The optional demo backup below can make one additional request. Open **Check the original wording** to inspect accepted explanations alongside the cited page. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
 
 ### Optional Gemini backup for demonstrations
 
@@ -110,7 +110,7 @@ The first indexing operation downloads the public `sentence-transformers/all-Min
 
 1. Select **Optima Lite · Health** on the home screen and click **Use selected brochure**. Use **Change policy** to switch documents.
 2. Read the privacy notice and consent before sending text to Groq.
-3. In **Overview**, choose **Find key passages** or **Generate summary**. In **Ask**, try “What is the room rent limit?”
+3. In **Overview**, choose **Show key details** or **Generate summary**. In **Ask**, try “What is the room rent limit?”
 4. Open **Risks** and run **Scan for risks**; inspect the local phrase matches and the optional generated overview.
 5. In **Bill check**, choose `health_cataract.pdf`. Optionally provide `2025-06-01` as the fictional policy start date from its test case, then click **Check Claim**.
 6. Inspect extracted bill fields, the cited cataract waiting-period passage (physical page 11), and the unverified date interval. This is not a claim verdict.

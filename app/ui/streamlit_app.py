@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
+from dataclasses import asdict
 import hashlib
 import json
 import re
@@ -16,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st
 
+from app.agents.reader import details, focused, overview, related, review
 from app.agents.interactive import analyze_request
 from config.settings import get_settings
 from llm.backup import GeminiClient
@@ -86,31 +88,6 @@ def read_page(doc, key):
             st.text(text or "No extractable text on this page.")
 
 
-def source_list(sources):
-    for i, source in enumerate(sources):
-        with st.expander(f"Passage {i + 1} · PDF page {source['page']}", expanded=i == 0):
-            st.text(source["text"])
-            if source.get("section"):
-                st.text(source["section"])
-            st.text(source["source"])
-            st.code(source["id"], language=None, wrap_lines=True)
-
-
-def show_sources(sources, key):
-    if not sources:
-        st.info("No verified citations were produced. Do not infer that a term is absent.")
-        return
-    st.subheader(f"Source passages · {len(sources)}")
-    other = st.session_state.get("policy_b")
-    if key == "comparison" and other:
-        for col, label, doc in zip(st.columns(2), ("A", "B"), (st.session_state.policy, other)):
-            with col:
-                st.html(f'<div class="pl-source">Policy {label} · {escape(doc.filename)}</div>')
-                source_list([s for s in sources if s["policy_id"] == doc.policy_id])
-    else:
-        source_list(sources)
-
-
 def set_question(text):
     st.session_state.question = text
 
@@ -135,66 +112,119 @@ def pipeline() -> RAGPipeline:
     return st.session_state.pipeline
 
 
+def render_details(rows, empty="I couldn't verify that from this document. Try a specific term in Pages."):
+    if not rows:
+        st.info(empty)
+        return
+    for row in rows:
+        st.text(row.answer)
+        st.caption(f"{row.topic} · PDF page {row.page}")
+    with st.expander("Check the original wording"):
+        for row in rows:
+            st.text(f"Page {row.page} — {row.quote}")
+
+
+def document_items(doc):
+    # Never cache policy information across sessions.
+    cache = st.session_state.setdefault("reading_details", {})
+    if doc.policy_id not in cache:
+        cache[doc.policy_id] = list(details(doc.pages))
+    return cache[doc.policy_id]
+
+
+def local_view(result, key):
+    policy = st.session_state.policy
+    items = document_items(policy)
+    sources = result.get("sources", [])
+    if key == "comparison":
+        second = st.session_state.policy_b
+        other = document_items(second)
+        if not items or not other:
+            st.caption("Where exact details are missing, use the page tips below to check each document.")
+            items = overview(items, policy.pages)
+            other = overview(other, second.pages)
+        topics = list(dict.fromkeys(d.topic for d in items + other))
+        if not topics:
+            st.info("I couldn't identify comparable terms. Check each document in Pages.")
+            return []
+        for topic in topics:
+            st.text(topic)
+            for col, label, entries in zip(st.columns(2), ("A", "B"), (items, other)):
+                matches = [d for d in entries if d.topic == topic]
+                with col:
+                    st.caption("Policy " + label)
+                    if not matches:
+                        st.text("Not verified")
+                    for d in matches:
+                        st.text(f"{d.answer} (p. {d.page})")
+        with st.expander("Check both policies"):
+            for label, rows in (("A", items), ("B", other)):
+                for d in rows:
+                    st.text(f"{label} · Page {d.page} — {d.quote}")
+        return items + other
+    if key == "summary":
+        rows = overview(items, policy.pages)
+        if rows and not items:
+            st.caption("I couldn't verify exact policy details. These tips point to terms in the document.")
+        render_details(rows, "I couldn't identify standard schedule fields. Try a specific question in Ask.")
+    elif key == "risk":
+        rows = review(items, sources)
+        render_details(rows, "No supported warning signs found in this scan. Other restrictions may still apply.")
+    else:
+        query = (result["bill_fields"]["procedure_or_diagnosis"]["value"]
+                 if key == "claim" else st.session_state.question)
+        rows = focused(query, items) or related(query, sources)
+        render_details(rows)
+    return rows
+
+
 def display_result(result: dict, key: str) -> None:
-    """Render model/document content as text, never HTML or executable links."""
     for warning in result.get("warnings", []) + result.get("bill_warnings", []):
         st.warning(warning)
-    if "bill_fields" in result:
-        st.subheader("Extracted bill fields")
-        rows = [
-            {"Field": name.replace("_", " ").title(), "Value": str(field["value"]) if field["value"] is not None else "Not stated / not verified",
-             "Bill page": field.get("page"), "Printed evidence": field.get("evidence") or "—"}
-            for name, field in result["bill_fields"].items()
-        ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
-        st.caption("Verify these extracted values against your bill. A missing value is not inferred.")
-        st.subheader("Clause cross-check — no decision")
-    if result.get("provider"):
-        st.caption("Generation provider — " + result["provider"])
-    if result.get("cached"):
-        st.caption("Reused from this session. No new request was sent.")
+    export = result
     with st.container(border=True):
-        st.markdown("#### Retrieved passages" if result.get("mode") == "passages" else "#### Analysis")
+        if key == "claim":
+            procedure = result["bill_fields"]["procedure_or_diagnosis"]["value"]
+            st.text(f"Bill lists {procedure}.")
+            days = result.get("policy_date_context", {}).get("elapsed_days")
+            if days is not None:
+                st.text(f"Treatment was {abs(days)} days {'after' if days >= 0 else 'before'} the start date you entered.")
         if result.get("facts"):
-            for fact in result["facts"]:
-                st.text("• " + fact["statement"])
-            if key == "risk" and "Local scan — " in result["answer"]:
-                st.text("Local scan — " + result["answer"].rsplit("Local scan — ", 1)[1])
-        elif key == "claim":
-            st.text(result.get("answer", "").split("\n\n")[0])
-            for finding in result.get("findings", []):
-                st.caption(f"{finding['topic'].replace('_', ' ').title()} · Page {finding['page']}")
-                st.text(finding["citation"]["quote"])
-            st.caption(result.get("disclaimer", "Only the insurer can assess this claim."))
-        else:
-            st.text(result.get("answer", "No supported answer was returned."))
-    if result.get("evidence_status") == "insufficient":
-        st.info("Insufficient evidence. Check the original pages before drawing a conclusion.")
-    if result.get("facts"):
-        sources = {s["id"]: s for s in result["sources"]}
-        with st.expander("Check each statement against its quotation"):
+            sources = {s["id"]: s for s in result["sources"]}
             for fact in result["facts"]:
                 st.text(fact["statement"])
-                for citation in fact["citations"]:
-                    source = sources[citation["id"]]
-                    st.text(f"{source['source']} · Page {source['page']} — {citation['quote']}")
-    if result.get("scope"):
-        st.caption(result["scope"])
-    if "scan" in result:
-        scan = result["scan"]
-        st.caption(f"Ambiguity scan: {scan.get('chunks_scanned', 0)} chunks; {scan.get('candidates', 0)} phrase matches.")
-        if scan.get("partial"):
-            st.warning("The ambiguity review is partial. Unassessed matches are not cleared risks.")
-        if result.get("findings"):
-            with st.expander("Confirmed ambiguous wording and explanations"):
-                for finding in result["findings"]:
-                    st.text(f"{finding.get('excerpt', '')}\n{finding.get('why', '')}")
-    show_sources(result.get("sources", []), key)
-    st.download_button(
-        "Download this analysis (JSON)", json.dumps(result, indent=2, ensure_ascii=False),
-        file_name=f"policylens-{key}.json", mime="application/json", key=f"download-{key}",
-    )
-    st.caption("Downloads may contain medical information. Keep them private.")
+            with st.expander("Check the original wording"):
+                for fact in result["facts"]:
+                    for citation in fact["citations"]:
+                        source = sources[citation["id"]]
+                        st.text(f"{source['source']} · Page {source['page']} — {citation['quote']}")
+        elif key == "claim" and result.get("findings"):
+            for finding in result["findings"]:
+                st.caption(f"{finding['topic'].replace('_', ' ').title()} · Page {finding['page']}")
+                st.text(finding["citation"]["quote"])
+        else:
+            rows = local_view(result, key)
+            export = {**result, "reading_aids": [asdict(d) for d in rows]}
+        if key == "claim":
+            st.caption("Only your insurer can confirm if this bill is payable.")
+    if "bill_fields" in result:
+        with st.expander("Check the bill details"):
+            rows = [
+                {"Field": name.replace("_", " ").title(), "Value": str(field["value"]) if field["value"] is not None else "Not verified",
+                 "Bill page": field.get("page"), "Printed evidence": field.get("evidence") or "—"}
+                for name, field in result["bill_fields"].items()
+            ]
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+    with st.expander("Technical details and download"):
+        if result.get("provider"):
+            st.caption("Generation provider — " + result["provider"])
+        if result.get("cached"):
+            st.caption("Reused from this session.")
+        st.download_button(
+            "Download analysis and sources (JSON)", json.dumps(export, indent=2, ensure_ascii=False),
+            file_name=f"policylens-{key}.json", mime="application/json", key=f"download-{key}",
+        )
+        st.caption("Downloads may contain medical information. Keep them private.")
 
 
 def action_intro(title: str, description: str, note: str | None = None) -> None:
@@ -249,6 +279,7 @@ def ingest(source, filename: str, slot: str) -> None:
             isinstance(source, Path) and source.resolve().parent == (ROOT / "data/insurance").resolve()
         )
         st.session_state.analysis_cache = {}
+        st.session_state.pop("reading_details", None)
         st.session_state[slot] = document
         if st.session_state.hosted:
             pipeline().retain_policies({document.policy_id, st.session_state.policy.policy_id})
@@ -320,32 +351,32 @@ def main(*, hosted=False) -> None:
             st.caption("Gemini backup enabled for demo inputs only. Each provider gets at most one attempt.")
         else:
             st.caption("Uploaded policy · Gemini backup disabled. Groq can still generate explanations.")
-    mode = "AI explanations" if enabled else "Passage search"
+    mode = "AI explanations" if enabled else "Local reading"
     title = sample_name(Path(policy.filename)) if st.session_state.get("policy_demo") else policy.filename
     with st.container(border=True):
         st.html(f'<div class="pl-eyebrow">Active policy</div><div class="pl-doc">{escape(title)}</div>'
                 f'<div class="pl-meta"><span class="pl-tag">{mode}</span>'
-                f'<span><b>{len(policy.pages)}</b> pages</span><span><b>{len(policy.chunks)}</b> passages</span></div>')
+                f'<span><b>{len(policy.pages)}</b> pages</span></div>')
     with st.expander("Change policy", icon=":material/swap_horiz:"):
         policy_inputs(samples)
     st.caption("Check the original wording and your policy schedule. PolicyLens cannot approve or reject claims.")
     tabs = st.tabs(["Overview", "Ask", "Risks", "Bill check", "Compare", "Pages"])
     with tabs[0]:
-        action_intro("Executive summary" if enabled else "Explore key passages",
-                     "Review benefits, exclusions, limits and claim procedures. Some clauses may be omitted.")
+        action_intro("Executive summary" if enabled else "Your policy at a glance",
+                     "Check the details we could identify. Your policy schedule determines which options apply.")
         if not enabled:
-            st.caption("Passage search uses the document index without sending questions to an AI provider.")
-        if st.button("Generate summary" if enabled else "Find key passages", type="primary"):
+            st.caption("Check the quoted wording for exceptions and conditions.")
+        if st.button("Generate summary" if enabled else "Show key details", type="primary"):
             analyze("Executive Summary", "summary", policy_id=policy.policy_id)
         if "summary" in st.session_state.results:
             display_result(st.session_state.results["summary"], "summary")
     with tabs[1]:
         action_intro("Ask a question", "Ask about benefits, exclusions, numbers, or what to do next.")
-        prompts = {"Waiting periods": "Which waiting periods apply?", "Exclusions": "What exclusions are listed?",
-                   "Claim documents": "What documents do I need to submit a claim?"}
+        prompts = {"Waiting periods": "Which waiting periods apply?", "Room rent": "What is the room rent limit?",
+                   "Basic cover": "What is my sum insured?"}
         for col, (label, text) in zip(st.columns(3), prompts.items()):
             col.button(label, on_click=set_question, args=(text,), use_container_width=True)
-        question = st.text_area("Your question", placeholder="For example: Is there a waiting period for hospital treatment?", max_chars=2000, key="question")
+        question = st.text_area("Your question", placeholder="For example, what is the room rent limit?", max_chars=2000, key="question")
         if question != st.session_state.get("last_question"):
             st.session_state.results.pop("question", None)
             st.session_state.last_question = question
@@ -356,7 +387,7 @@ def main(*, hosted=False) -> None:
                 "This question contains no personal, sensitive or confidential information. Allow Gemini backup for it.",
                 key="demo_question",
             )
-        if st.button("Get an answer" if enabled else "Search policy", disabled=not question.strip(), type="primary"):
+        if st.button("Get an answer" if enabled else "Find answer", disabled=not question.strip(), type="primary"):
             analyze("Ask Question", "question", policy_id=policy.policy_id, query=question.strip(), confirmed_question=confirmed_question)
         if "question" in st.session_state.results:
             display_result(st.session_state.results["question"], "question")
@@ -409,7 +440,7 @@ def main(*, hosted=False) -> None:
             st.text("Policy B · " + policy_b.filename)
             if policy_b.policy_id == policy.policy_id:
                 st.warning("Choose a different second policy before comparing.")
-        if st.button("Compare policies" if enabled else "Find passages in both", disabled=policy_b is None or policy_b.policy_id == policy.policy_id, type="primary"):
+        if st.button("Compare policies" if enabled else "Compare key details", disabled=policy_b is None or policy_b.policy_id == policy.policy_id, type="primary"):
             analyze("Compare Policies", "comparison", policy_id=policy.policy_id, policy_id_b=policy_b.policy_id)
         if "comparison" in st.session_state.results:
             display_result(st.session_state.results["comparison"], "comparison")

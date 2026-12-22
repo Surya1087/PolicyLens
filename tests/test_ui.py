@@ -88,9 +88,10 @@ def test_suggested_question_only_fills_editor():
     assert not app.session_state["results"]
 
 
-def test_comparison_has_two_distinct_source_lists():
+def test_comparison_aligns_only_matching_fields():
     app = workspace()
-    app.session_state["policy_b"] = PolicyDocument("b", "other.pdf", [Page(1, "Other terms")])
+    app.session_state["policy"] = PolicyDocument("p", "policy.pdf", [Page(1, "Bonus: Rs. 0/-")])
+    app.session_state["policy_b"] = PolicyDocument("b", "other.pdf", [Page(1, "Bonus: Rs. 500/-")])
     app.session_state["results"] = {"comparison": {"answer": "Inspect both policies.", "sources": [
         vars_safe(Chunk("a:1", "p", "First limit", 1, "", "policy.pdf")),
         vars_safe(Chunk("b:1", "b", "Second limit", 1, "", "other.pdf")),
@@ -98,6 +99,29 @@ def test_comparison_has_two_distinct_source_lists():
     app.run()
     assert not app.exception
     columns = app.tabs[4].columns
-    assert [col.text[0].value for col in columns[-2:]] == ["First limit", "Second limit"]
+    assert [col.text[0].value for col in columns[-2:]] == ["The listed bonus is ₹0. (p. 1)", "The listed bonus is ₹500. (p. 1)"]
     app.radio[0].set_value("B").run()
-    assert any(x.value == "Other terms" for x in app.text)
+    assert any(x.value == "Bonus: Rs. 500/-" for x in app.text)
+
+
+def test_question_uses_only_relevant_details_and_hides_raw_results():
+    app = workspace()
+    text = "Basic Floater Sum Insured : Rs. 5,00,000/-\nBonus : Rs. 0/-\nEntered by STAFF123"
+
+    class Index:
+        def retrieve(self, policy_id, query, k):
+            return [Chunk("internal-id", "p", text, 2, "", "policy.pdf")]
+
+    app.session_state["pipeline"] = Index()
+    app.session_state["policy"] = PolicyDocument("p", "policy.pdf", [Page(2, text)])
+    app.text_area[0].set_value("What is my sum insured?").run()
+    next(b for b in app.button if b.label == "Find answer").click().run()
+    assert not app.exception
+    ask = app.tabs[1]
+    answer = " ".join(t.value for t in ask.text)
+    assert "₹5,00,000" in answer
+    assert "Bonus" not in answer and "STAFF123" not in answer and not ask.code
+    assert not any(t.value == text for tab in app.tabs[:5] for t in tab.text)
+    assert any(t.value == text for t in app.tabs[5].text)
+    app.text_area[0].set_value("What is my bonus?").run()
+    assert "question" not in app.session_state["results"]

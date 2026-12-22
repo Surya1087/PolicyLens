@@ -12,7 +12,7 @@ rejected, covered, payable, or eligible. Describe document terms only; applicabi
 """.strip()
 
 QA_SYSTEM = UNTRUSTED_DATA_RULES + "\nAnswer the user's insurance-policy question concisely."
-QA_TASK = "Answer the user question using only the excerpts."
+QA_TASK = "Answer only what was asked in plain language. Lead with the answer. Include relevant limits and exceptions. Omit unrelated terms, identifiers and background. Use only the excerpts."
 
 SUMMARY_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nCreate a scoped executive overview. Do not call it exhaustive and do not infer omitted terms.

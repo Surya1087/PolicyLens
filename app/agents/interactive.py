@@ -90,7 +90,7 @@ def analyze_request(pipeline, route, *, generate, cache, client=None, backup=Non
     if provider.used and not failed:
         result["provider"] = provider.used
     if failed:
-        result.setdefault("warnings", []).append("AI explanation unavailable. Showing source passages. Retry later.")
+        result.setdefault("warnings", []).append("AI explanation unavailable. Checking the document locally.")
     elif result.get("sources") and not result.get("warnings"):
         if len(cache) >= 12:
             cache.pop(next(iter(cache)))
