@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import hashlib
 from os import PathLike
-from typing import BinaryIO
+from typing import BinaryIO, Callable
 
 from config.settings import Settings
 
 from .loader import load_pdf_details
 from .models import PolicyDocument
-from .splitter import split_pages
+from .splitter import TokenBudget, split_pages
 
 
 def build_policy_document(
@@ -18,6 +18,7 @@ def build_policy_document(
     filename: str | None = None,
     *,
     settings: Settings,
+    budget_factory: Callable[[], TokenBudget | None] | None = None,
 ) -> PolicyDocument:
     """Load and split one PDF without indexing it."""
 
@@ -29,6 +30,7 @@ def build_policy_document(
         loaded.filename,
         chunk_size=settings.chunk_size,
         chunk_overlap=settings.chunk_overlap,
+        budget=budget_factory() if budget_factory else None,
     )
     return PolicyDocument(
         policy_id=policy_id,

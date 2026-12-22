@@ -48,6 +48,19 @@ class SentenceTransformerEmbeddings:
                 self._model = SentenceTransformer(self.model_name)
         return self._model
 
+    def token_budget(self):
+        """Use the loaded encoder's own tokenizer, including special tokens."""
+        from .splitter import TokenBudget
+
+        model = self._get_model()
+        tokenizer = getattr(model, "tokenizer", None)
+        limit = getattr(model, "max_seq_length", None)
+        if tokenizer is None or not limit:
+            return None  # Injected encode-only test providers.
+        def count(text: str) -> int:
+            return len(tokenizer.encode(text, add_special_tokens=True, truncation=False, verbose=False))
+        return TokenBudget(count, int(limit))
+
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []

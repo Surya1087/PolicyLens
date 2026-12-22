@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from prompts.prompt import SUMMARY_SYSTEM, SUMMARY_TASK
 
-from .base import FactResponse, fact_result, json_user, facet_context, llm_or_default, model_call
+from .base import evidence_call, FactResponse, fact_result, facet_context, llm_or_default
 
 
 SUMMARY_FACETS = (
@@ -25,11 +25,11 @@ class SummaryAgent:
         chunks = facet_context(self.pipeline, policy_id, SUMMARY_FACETS)
         if not chunks:
             return {"answer": "No policy excerpts were found for a scoped summary.", "sources": [], "retrieved_contexts": [], "scope": "No excerpts reviewed."}
-        response = model_call(
+        response = evidence_call(
             self.llm,
             FactResponse,
             SUMMARY_SYSTEM,
-            json_user(SUMMARY_TASK, chunks, requested_focus=query),
+            SUMMARY_TASK, chunks, requested_focus=query,
         )
         return fact_result(
             response.items,

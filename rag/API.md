@@ -31,9 +31,34 @@ budgets still apply. All modes expand configured clinical synonyms.
 - `hybrid` (default) combines up to 2k candidates from each ranking. Each chunk
   receives 1/(4 + dense rank) plus 0.7/(4 + BM25 rank), using one-based ranks
   and zero for absence. Ties preserve insertion order, with dense candidates
-  first. Scores are ranking heuristics, not probabilities of coverage.
+  first. For k of two or more, each nonempty ranking retains its top hit,
+  replacing the lowest non-lead result if needed. Scores are ranking
+  heuristics, not probabilities of coverage.
 
 The BM25 index uses k1=1.5 and b=0.75. It preserves percentages, decimal
 numbers and section identifiers, and removes digit grouping commas. Each
 pipeline caches two policy indexes in memory. Re-ingesting a policy through
 that pipeline invalidates its entry. No additional database or API is used.
+
+## Embedding-aware ingestion
+
+RAGPipeline.ingest validates the PDF before loading the encoder. With the default
+SentenceTransformerEmbeddings provider it uses the loaded model's tokenizer and
+max_seq_length. Counts include special tokens and disable truncation. Existing
+character size and overlap settings still apply. Oversized passages are split
+again inside their physical page near clause or word boundaries. Each new
+substring is checked independently, including overlap. The overlap is an upper
+bound and can shrink for short pieces. Providers exposing only encode or
+embed_documents retain character splitting. Direct split_pages callers can
+supply a TokenBudget(count, limit).
+
+Re-index existing PDFs once to apply the new boundaries. Content-based policy
+IDs stay the same, but passage ordinals and IDs can change. Existing indexes
+are not rewritten on read. Keep exported source text with earlier reports.
+
+Interactive generation uses short request-local excerpt identifiers. The app
+maps them back to persistent IDs before checking quotes, comparing policy
+labels or rendering results. The separate batched ambiguity evaluator keeps
+its original candidate and passage identifiers. Prompt size limits are still
+character and passage limits. The embedding token budget is specific to the
+embedding model and does not predict hosted generation costs.

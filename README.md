@@ -92,7 +92,7 @@ The cataract bill says **phacoemulsification**, not cataract. Clinical query exp
 
 ## Features
 
-- Digital PDF parsing with physical-page provenance, page-local overlapping chunks, normalized local embeddings, and persistent policy-isolated Chroma retrieval.
+- Digital PDF parsing with physical-page provenance, page-local overlapping chunks checked against the embedding token limit, normalized local embeddings, and persistent policy-isolated Chroma retrieval.
 - Grounded Q&A; multi-facet summary of benefits, optional covers, exclusions, numbers and claim steps; cited comparison of two policies.
 - Risk review of waiting periods, deductibles, exclusions and limitations. The UI scans locally and displays up to 12 matched passages. The original batched LLM review remains available in the evaluation router.
 - Interactive labelled-line extraction and separate model-based CLI evaluation for procedure/diagnosis, date, amount, currency, hospital and explicitly stated network status. Each field must carry matching source-page evidence; unsupported fields become `null`.

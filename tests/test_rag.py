@@ -175,3 +175,47 @@ def test_chroma_persists_metadata_and_never_mingles_policies(tmp_path):
 
     reopened = ChromaVectorStore(tmp_path / "vectors", embeddings)
     assert reopened.get_policy("policy-one") == one
+
+
+def test_encoder_budget_preserves_exact_page_slices_and_tail():
+    from rag.splitter import TokenBudget, split_pages
+
+    budget = TokenBudget(lambda text: len(text) + 2, 20)
+    text = "1234567890" * 9 + "end"
+    chunks = split_pages([Page(7, text)], "p", "sample", budget=budget)
+    assert len(chunks) > 1
+    assert all(c.page == 7 and c.text in text and budget.count(c.text) <= 20 for c in chunks)
+    assert chunks[-1].text.endswith("end")
+    assert len({c.id for c in chunks}) == len(chunks)
+    assert "".join(budget.fit(text, 0)) == text
+    assert list(budget.fit(text[:18], 5)) == [text[:18]]
+    with pytest.raises(PolicyLensError):
+        list(TokenBudget(len, 0).fit("x", 0))
+
+
+def test_ingest_uses_encoder_limit_after_pdf_validation(tmp_path):
+    from rag.splitter import TokenBudget
+
+    class Small(FakeEmbeddings):
+        calls = 0
+
+        def token_budget(self):
+            self.calls += 1
+            return TokenBudget(lambda text: len(text) + 2, 22)
+
+    embeddings = Small()
+    pipeline = RAGPipeline(embeddings=embeddings, vector_store=MemoryStore(), settings=Settings(data_dir=tmp_path))
+    with pytest.raises(PolicyLensError):
+        pipeline.ingest(b"")
+    assert embeddings.calls == 0
+    doc = pipeline.ingest(make_pdf("Waiting period applies to cataract surgery for two years."))
+    assert len(doc.chunks) > 1 and all(len(c.text) <= 20 for c in doc.chunks)
+
+
+def test_overlap_respects_word_boundaries():
+    from rag.splitter import TokenBudget
+
+    words = ["cataract", "surgery", "exclusion", "period", "applies", "conditions"] * 5
+    parts = list(TokenBudget(len, 62).fit(" ".join(words), 36))
+    assert len(parts) > 1
+    assert all(word in words for part in parts for word in part.split())

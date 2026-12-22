@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
 from config.constants import DEFAULT_CHUNK_OVERLAP, DEFAULT_CHUNK_SIZE
 
@@ -20,6 +22,41 @@ def _section_for(text: str) -> str:
     return ""
 
 
+@dataclass(frozen=True)
+class TokenBudget:
+    count: Callable[[str], int]
+    limit: int
+
+    def fit(self, text: str, overlap: int) -> Iterator[str]:
+        """Bisect only overflowing spans. Recheck both exact substrings."""
+        if self.count(text) <= self.limit:
+            yield text
+            return
+        if len(text) < 2 or self.limit <= self.count(""):
+            raise PolicyLensError("Embedding token budget is too small for this document.")
+        mid = len(text) // 2
+        radius = len(text) // 6
+        # Prefer clause and word boundaries without creating tiny trailing chunks.
+        for pattern in (r"\n+", r"(?<=[.;!?])\s+", r"\s+"):
+            boundaries = [m.end() for m in re.finditer(pattern, text)
+                          if abs(m.end() - mid) <= radius]
+            if boundaries:
+                mid = min(boundaries, key=lambda pos: abs(pos - mid))
+                break
+        # Bound overlap on dense text and guarantee both children shrink.
+        padding = min(overlap // 2, len(text) // 8)
+        left_end, right_start = mid + padding, mid - padding
+        if text[mid - 1].isspace():
+            # Only extend a clean split by complete words.
+            while left_end > mid and not text[left_end].isspace():
+                left_end -= 1
+            while right_start < mid and not text[right_start - 1].isspace():
+                right_start += 1
+        for part in (text[:left_end], text[right_start:]):
+            if part.strip():
+                yield from self.fit(part.strip(), overlap)
+
+
 def split_pages(
     pages: list[Page],
     policy_id: str,
@@ -27,6 +64,7 @@ def split_pages(
     *,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
+    budget: TokenBudget | None = None,
 ) -> list[Chunk]:
     """Split each page independently using LangChain's recursive splitter."""
 
@@ -48,7 +86,10 @@ def split_pages(
     for page in pages:
         if not page.text.strip():
             continue
-        for ordinal, text in enumerate(splitter.split_text(page.text)):
+        pieces = splitter.split_text(page.text)
+        if budget:
+            pieces = [part for piece in pieces for part in budget.fit(piece, chunk_overlap)]
+        for ordinal, text in enumerate(pieces):
             clean_text = text.strip()
             if not clean_text:
                 continue

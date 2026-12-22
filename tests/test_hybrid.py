@@ -72,3 +72,11 @@ def test_benchmark_counts_misses_but_excludes_unlabelled_cases():
             for r, v in [(2, 1), (None, 0), (None, None)]]
     assert summarize(rows) == [dict(kind="claim", mode="hybrid", scored=2,
                                     total=3, top1=0, mrr6=.25, recall6=.5)]
+
+
+def test_fusion_preserves_each_lead_when_consensus_crowds_it_out():
+    common = [chunk(str(i), "shared") for i in range(10)]
+    semantic, exact = chunk("s", "semantic"), chunk("e", "exact")
+    hits = fuse([semantic] + common, [exact] + common, 6)
+    assert len(hits) == 6 and semantic in hits and exact in hits
+    assert fuse([semantic] + common, [exact] + common, 1) == [common[0]]

@@ -65,7 +65,10 @@ class RAGPipeline:
         source: bytes | bytearray | PathLike[str] | str | BinaryIO,
         filename: str | None = None,
     ) -> PolicyDocument:
-        policy = build_policy_document(source, filename, settings=self.settings)
+        policy = build_policy_document(
+            source, filename, settings=self.settings,
+            budget_factory=getattr(self.embeddings, "token_budget", None),
+        )
         self.vector_store.index(policy)
         self._indexes.pop(policy.policy_id, None)
         return policy

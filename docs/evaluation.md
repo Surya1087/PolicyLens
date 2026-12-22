@@ -122,3 +122,26 @@ misses as zero. Recall@6 averages the proportion of anchors found per case.
 Hybrid improved the claim ranking but lost one first-position hit on Q&A.
 These are small development sets. Approximate vector rankings can vary between
 runs. No extraction, answer correctness, or claim decisions were scored.
+
+## Phase 3 recheck
+
+On the same ten readable PDFs, 22 of 445 previous passages exceeded MiniLM's
+256-token limit including special tokens (maximum 363). After applying the
+model budget, 0 of 468 exceeded it (maximum 256). All 32 reference anchors
+were still found in the split text on their labelled or equivalent pages.
+
+A rerun on the rebuilt index produced these development results. The fusion
+rule was adjusted after an earlier run missed a travel dental passage, so
+this is not an independent test set. Rankings varied on reloading Chroma.
+
+| Cases | Method | Top 1 | MRR@6 | Recall@6 |
+|---|---|---:|---:|---:|
+| Claims | MiniLM | 6/10 | 0.7250 | 0.90 |
+| Claims | BM25 | 10/10 | 1.0000 | 1.00 |
+| Claims | Hybrid | 8/10 | 0.8833 | 1.00 |
+| Q&A | MiniLM | 7/10 | 0.8200 | 1.00 |
+| Q&A | BM25 | 5/10 | 0.7033 | 1.00 |
+| Q&A | Hybrid | 7/10 | 0.8500 | 1.00 |
+
+Short excerpt IDs reduce prompt characters. Hosted token usage, answer
+quality and provider quota savings were not measured in this run.

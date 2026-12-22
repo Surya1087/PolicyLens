@@ -29,3 +29,7 @@ def test_actual_embeddings_pdf_and_policy_isolation(tmp_path):
     assert reloaded.get_policy(health.policy_id).filename == health.filename
     travel_results = reloaded.retrieve(travel.policy_id, "cataract", k=6)
     assert all(chunk.policy_id == travel.policy_id for chunk in travel_results)
+    budget = pipeline.embeddings.token_budget()
+    assert budget.count("cataract " * 400) > budget.limit
+    for doc in (health, travel):
+        assert all(budget.count(c.text) <= budget.limit for c in doc.chunks)

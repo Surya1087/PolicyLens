@@ -197,7 +197,7 @@ def test_balanced_context_and_distinct_documents():
     from app.agents.summary_agent import SUMMARY_FACETS, SummaryAgent
     class Many:
         def retrieve(self, policy_id, query, k):
-            return [chunk(f"{policy_id}-{query}-{i}", policy=policy_id) for i in range(k)]
+            return [chunk(f"{policy_id}-{query}-{i}", text=f"{query} {i}", policy=policy_id) for i in range(k)]
 
     llm = FakeLLM([{"items": []}, {"items": []}])
     agent = ComparisonAgent(Many(), llm)
@@ -207,3 +207,38 @@ def test_balanced_context_and_distinct_documents():
     assert [item["policy_id"] for item in chosen] == ["a"] * 5 + ["b"] * 5
     summary = SummaryAgent(Many(), llm).run("a")["retrieved_contexts"]
     assert all(any(facet in c["id"] for c in summary) for facet in SUMMARY_FACETS)
+
+
+def test_context_skips_duplicates_and_never_truncates_an_exception():
+    from app.agents.base import limit_context
+
+    passages = [chunk("a", "One term"), chunk("b", "One   term"),
+                chunk("c", "Included except during the first two years"),
+                chunk("d", "One term", page=4)]
+    assert [c.id for c in limit_context(passages, max_chars=16)] == ["a", "d"]
+
+
+def test_compact_ids_restore_only_supported_evidence():
+    from app.agents import InsuranceAgent
+
+    passage = chunk("long-policy-hash:p2:c1:long-digest", "Cataract waiting period applies.")
+    llm = FakeLLM([{"items": [
+        {"statement": "A waiting period applies.", "citations": [{"id": "E1", "quote": "waiting period"}]},
+        {"statement": "Unknown source.", "citations": [{"id": "E9", "quote": "period"}]},
+    ]}])
+    result = InsuranceAgent(Pipeline([passage]), llm).run("p1", "Cataract?")
+    prompt = llm.calls[0][1]
+    assert 'id="E1"' in prompt and passage.id not in prompt
+    assert passage.id in result["answer"] and "Unknown source" not in result["answer"]
+    assert result["sources"][0]["id"] == passage.id
+
+
+def test_prompt_labels_and_citations_stay_with_each_policy():
+    docs = [chunk("a:p1", "Dental limit applies.", "a"), chunk("b:p1", "Dental excess applies.", "b")]
+    llm = FakeLLM([{"items": [{"statement": "The clauses differ.", "citations": [
+        {"id": "E1", "quote": "Dental limit"}, {"id": "E2", "quote": "Dental excess"},
+    ]}]}])
+    result = ComparisonAgent(Pipeline(docs), llm).run("a", "b")
+    assert 'id="E1" policy="A"' in llm.calls[0][1]
+    assert 'id="E2" policy="B"' in llm.calls[0][1]
+    assert [c["id"] for c in result["sources"]] == ["a:p1", "b:p1"]

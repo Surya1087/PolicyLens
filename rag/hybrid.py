@@ -55,4 +55,14 @@ def fuse(dense: list[Chunk], lexical: list[Chunk], k: int) -> list[Chunk]:
         for rank, chunk in enumerate(ranking, 1):
             chunks.setdefault(chunk.id, chunk)
             scores[chunk.id] += weight / (4 + rank)
-    return [chunks[cid] for cid in nlargest(k, scores, key=scores.get)]
+    selected = nlargest(k, scores, key=scores.get)
+    # Shared mediocre ranks can crowd out the best hit of either retriever.
+    # Preserve both leads when there is room, without changing the RRF order.
+    if k >= 2 and dense and lexical:
+        leads = (dense[0].id, lexical[0].id)
+        for lead in leads:
+            if lead not in selected:
+                last = next(i for i in reversed(range(len(selected))) if selected[i] not in leads)
+                selected.pop(last)
+                selected.append(lead)
+    return [chunks[cid] for cid in selected]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import re
 from typing import Any, Iterable
@@ -54,20 +55,19 @@ def unique_chunks(chunks: Iterable[Chunk]) -> list[Chunk]:
 
 
 def limit_context(chunks: Iterable[Chunk], *, max_chunks: int = 8, max_chars: int = 16000) -> list[Chunk]:
-    """Keep prompts below free-tier request limits while preserving retrieval order."""
+    """Keep whole passages. Never cut off a condition just to fill a prompt."""
     selected: list[Chunk] = []
-    total = 0
+    remaining = max_chars
+    seen = set()
     for chunk in chunks:
         if len(selected) >= max_chunks:
             break
-        remaining = max_chars - total
-        if remaining <= 0:
-            break
-        text = chunk.text if len(chunk.text) <= remaining else chunk.text[:remaining].rsplit(" ", 1)[0]
-        if not text.strip():
-            break
-        selected.append(chunk if text == chunk.text else Chunk(chunk.id, chunk.policy_id, text, chunk.page, chunk.section, chunk.source))
-        total += len(text)
+        key = (chunk.policy_id, chunk.page, " ".join(chunk.text.split()))
+        if not key[2] or key in seen or len(chunk.text) > remaining:
+            continue
+        seen.add(key)
+        selected.append(chunk)
+        remaining -= len(chunk.text)
     return selected
 
 
@@ -133,8 +133,29 @@ def fact_result(items: list[Fact], chunks: Iterable[Chunk], *, empty: str, extra
     return result
 
 
-def json_user(instruction: str, chunks: Iterable[Chunk], **context: Any) -> str:
-    return instruction + "\nCONTEXT:\n" + json.dumps(context, ensure_ascii=False) + "\nEXCERPTS:\n" + excerpts(chunks)
+def evidence_call(llm, model, system, instruction, chunks, *, labels=None, **context):
+    """Short prompt-only IDs save space. Restore durable IDs before validation."""
+    ids = {chunk.id for chunk in chunks}
+    aliases = {}
+    compact = []
+    short_labels = {}
+    for i, chunk in enumerate(chunks, 1):
+        alias = f"E{i}"
+        if alias in ids:
+            alias = chunk.id
+        aliases[alias] = chunk.id
+        compact.append(replace(chunk, id=alias))
+        if labels:
+            short_labels[alias] = labels[chunk.id]
+    if context:
+        instruction += "\nCONTEXT:\n" + json.dumps(context, ensure_ascii=False)
+    prompt = instruction + "\nEXCERPTS:\n" + excerpts(compact, short_labels)
+    response = model_call(llm, model, system, prompt)
+    groups = response.items if isinstance(response, FactResponse) else response.selections
+    for item in groups:
+        for citation in item.citations:
+            citation.id = aliases.get(citation.id, citation.id)
+    return response
 
 
 def _normalize(text: str) -> str:

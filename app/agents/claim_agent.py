@@ -10,7 +10,7 @@ from rag.bill_extractor import BillExtractor, extract_local
 from rag.models import PolicyLensError
 from rag.rag_pipeline import claim_retrieval_query
 
-from .base import Citation, StrictModel, chunk_dict, excerpts, llm_or_default, model_call, unique_chunks
+from .base import evidence_call, Citation, StrictModel, chunk_dict, llm_or_default, limit_context
 
 DISCLAIMER = "This is a factual document cross-check, not a coverage or claim decision. Only the insurer can assess the claim under the complete policy and submitted records."
 Topic = Literal[
@@ -50,7 +50,7 @@ class ClaimAgent:
         if procedure["value"] is None:
             raise PolicyLensError("A cited procedure or diagnosis is required before policy cross-checking.")
         search = claim_retrieval_query(bill_fields)
-        chunks = unique_chunks(self.pipeline.retrieve(policy_id, search, k=6))
+        chunks = limit_context(self.pipeline.retrieve(policy_id, search, k=6))
         interval = _interval(policy_start_date, bill_fields["treatment_date"]["value"])
         base = {
             "bill_fields": bill_fields, "bill_warnings": bill_warnings, "policy_date_context": interval,
@@ -67,11 +67,11 @@ class ClaimAgent:
             return passages()
         context = {"procedure_or_diagnosis": procedure["value"]} if local_bill else bill_fields
         try:
-            response = model_call(
+            response = evidence_call(
                 self.llm, ClaimResponse, CLAIM_SYSTEM,
                 CLAIM_TASK + "\nBILL_FIELDS (untrusted):\n" + str(context)
                 + "\nPOLICY_DATE_CONTEXT:\n" + str({"elapsed_days": interval["elapsed_days"]} if local_bill else interval)
-                + "\nUSER_FOCUS:\n" + query + "\nEXCERPTS:\n" + excerpts(chunks),
+                + "\nUSER_FOCUS:\n" + query, chunks,
             )
         except PolicyLensError:
             if local_bill:

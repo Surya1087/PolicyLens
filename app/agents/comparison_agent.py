@@ -3,7 +3,7 @@ from __future__ import annotations
 from rag.models import PolicyLensError
 from prompts.prompt import COMPARISON_SYSTEM, COMPARISON_TASK
 
-from .base import FactResponse, fact_result, facet_context, llm_or_default, model_call, excerpts
+from .base import evidence_call, FactResponse, fact_result, facet_context, llm_or_default
 from .summary_agent import SUMMARY_FACETS
 
 
@@ -21,11 +21,11 @@ class ComparisonAgent:
         if not chunks_a or not chunks_b:
             return {"answer": "Both policies need relevant excerpts before they can be compared.", "sources": [], "retrieved_contexts": [], "policy_ids": [policy_id, policy_id_b]}
         labels = {c.id: "A" for c in chunks_a} | {c.id: "B" for c in chunks_b}
-        response = model_call(
+        response = evidence_call(
             self.llm,
             FactResponse,
             COMPARISON_SYSTEM,
-            COMPARISON_TASK + " Request: " + query + "\nEXCERPTS:\n" + excerpts(chunks, labels),
+            COMPARISON_TASK + " Request: " + query, chunks, labels=labels,
         )
         # A comparison statement is accepted only with evidence from both policies.
         response.items = [
