@@ -62,7 +62,33 @@ Repeated procedure lines require manual review. Scanned, itemized and unlabelled
 3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. Leave `GROQ_MODEL=llama-3.3-70b-versatile` unless Groq documents a supported free-tier Llama replacement.
 4. Never paste a key into source code, screenshots, evaluation reports, or chat. Never upload `.env`.
 
-After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. A provider error falls back to passage mode. Open **Check each statement against its quotation** to inspect accepted explanations alongside the cited page. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
+After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. If generation fails, the UI shows source passages. The optional demo backup below can make one additional request. Open **Check each statement against its quotation** to inspect accepted explanations alongside the cited page. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
+
+### Optional Gemini backup for demonstrations
+
+Use a free-tier project without billing if you want to avoid charges. Check
+[Google's pricing](https://ai.google.dev/gemini-api/docs/pricing) and
+[terms](https://ai.google.dev/gemini-api/terms) first. The app cannot verify
+a project's billing status. Unpaid requests can be reviewed by people.
+Never include sensitive, confidential or personal information.
+
+1. Keep the primary Groq setup. Add GEMINI_API_KEY as a server environment
+   variable, top-level Streamlit secret, or local .env entry. Restart the app.
+   GEMINI_MODEL defaults to gemini-3.1-flash-lite. Never commit a key.
+2. Select a bundled brochure. In Privacy & AI access enable Groq and then
+   explicitly allow Gemini backup. For Q&A confirm that the current question
+   is safe to share. Editing the question resets confirmation.
+3. Run an analysis. Only temporary Groq outages, rate limits and timeouts
+   trigger a Gemini attempt. The same prompt goes to the backup, with the
+   same output checks. The UI identifies the responding service. Authentication
+   failures, refusals and malformed answers do not trigger another provider.
+
+Both comparison brochures must be bundled samples. Claim Check requires a
+bundled synthetic bill with no supplied policy start date. Gemini receives
+the extracted procedure and selected policy passages for this demo. Uploads
+are excluded from Gemini. They can still go through the existing Groq flow
+when consent is enabled. The evaluation CLI remains Groq-only.
+To keep all inference on the app host, disable Groq and use passage mode.
 
 ## 2. Run
 

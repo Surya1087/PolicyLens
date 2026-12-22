@@ -11,6 +11,10 @@ from rag.models import PolicyLensError
 from prompts.prompt import JSON_SCHEMA_INSTRUCTION
 
 
+class GroqUnavailable(PolicyLensError):
+    """Temporary capacity or transport failure eligible for opt-in failover."""
+
+
 class GroqClient:
     def __init__(self, api_key: str | None = None, model: str | None = None, *, timeout: float = 30.0, max_retries: int = 2):
         settings = get_settings()
@@ -76,15 +80,17 @@ class GroqClient:
                 is_retryable = is_rate_limit or status in {408, 409, 500, 502, 503, 504} or "timeout" in name
                 if not is_retryable or attempt >= self.max_retries:
                     if is_rate_limit:
-                        raise PolicyLensError("Groq rate limit reached; retry later.") from exc
+                        raise GroqUnavailable("Groq rate limit reached; retry later.") from exc
                     if "timeout" in name or status == 408:
-                        raise PolicyLensError("Groq request timed out.") from exc
+                        raise GroqUnavailable("Groq request timed out.") from exc
+                    if status in {500, 502, 503, 504}:
+                        raise GroqUnavailable("Groq service temporarily unavailable.") from exc
                     if status in {401, 403}:
                         raise PolicyLensError("Groq authentication failed. Check your local GROQ_API_KEY and account access.") from exc
                     if status in {400, 404, 413}:
                         raise PolicyLensError("Groq rejected the request. Check the configured model and request-size limits; try a smaller document.") from exc
                     if "connection" in name:
-                        raise PolicyLensError("Cannot connect to Groq. Check internet access and TLS/proxy configuration.") from exc
+                        raise GroqUnavailable("Cannot connect to Groq. Check internet access and TLS/proxy configuration.") from exc
                     raise PolicyLensError("Groq request failed without a usable response.") from exc
                 time.sleep(min(0.25 * (2**attempt), 1.0))
         raise PolicyLensError("Groq request failed.") from last_error

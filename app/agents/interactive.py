@@ -8,6 +8,7 @@ import re
 from config.constants import AMBIGUITY_PHRASES
 
 from llm import GroqClient
+from llm.backup import GenerationClient
 from rag.models import PolicyLensError
 from .base import chunk_dict, facet_context
 from .risk_agent import RiskAgent, _configured_patterns, _scan_candidates
@@ -48,24 +49,28 @@ def _passages(pipeline, route, policy_id, query="", policy_id_b=None):
     return {"answer": note, "sources": sources, "retrieved_contexts": sources, "mode": "passages"}
 
 
-def analyze_request(pipeline, route, *, generate, cache, client=None, **kwargs):
+def analyze_request(pipeline, route, *, generate, cache, client=None, backup=None, **kwargs):
     """Use only the calling session's bounded cache. Never cache a failed generation."""
+    if not generate:
+        backup = None
     identity = dict(kwargs)
+    identity["backup_model"] = backup.model if backup is not None else None
     if "bill_source" in identity:
         identity["bill_source"] = hashlib.sha256(identity["bill_source"]).hexdigest()
     key = hashlib.sha256(json.dumps([route, generate, identity], sort_keys=True).encode()).hexdigest()
     if key in cache:
         return {**cache[key], "cached": True}
+    provider = GenerationClient(client or GroqClient(max_retries=0), backup)
     failed = False
     if route == "Claim Check":
         from .claim_agent import ClaimAgent
-        result = ClaimAgent(pipeline, client or GroqClient(max_retries=0)).run(
+        result = ClaimAgent(pipeline, provider).run(
             **kwargs, local_bill=True, evidence_only=not generate)
         failed = generate and result.get("mode") == "passages"
     elif route == "Risk Analysis" and generate:
         result = _passages(pipeline, route, **kwargs)
         try:
-            baseline = RiskAgent(pipeline, client or GroqClient(max_retries=0)).baseline(**kwargs)
+            baseline = RiskAgent(pipeline, provider).baseline(**kwargs)
             result["answer"] = baseline["answer"] + "\n\nLocal scan — " + result["answer"]
             result["mode"] = "analysis"
             result["facts"] = baseline.get("facts", [])
@@ -78,10 +83,12 @@ def analyze_request(pipeline, route, *, generate, cache, client=None, **kwargs):
         result = _passages(pipeline, route, **kwargs)
     else:
         try:
-            result = Router(pipeline, client or GroqClient(max_retries=0)).run(route, **kwargs)
+            result = Router(pipeline, provider).run(route, **kwargs)
         except PolicyLensError:
             result = _passages(pipeline, route, **kwargs)
             failed = True
+    if provider.used and not failed:
+        result["provider"] = provider.used
     if failed:
         result.setdefault("warnings", []).append("AI explanation unavailable. Showing source passages. Retry later.")
     elif result.get("sources") and not result.get("warnings"):

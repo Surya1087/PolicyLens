@@ -36,7 +36,9 @@ def _positive_int(name: str, default: int) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    groq_api_key: str | None = field(default_factory=lambda: os.getenv("GROQ_API_KEY") or None)
+    gemini_api_key: str | None = field(kw_only=True, default_factory=lambda: os.getenv("GEMINI_API_KEY") or None, repr=False)
+    gemini_model: str = field(kw_only=True, default_factory=lambda: os.getenv("GEMINI_MODEL") or "gemini-3.1-flash-lite")
+    groq_api_key: str | None = field(repr=False, default_factory=lambda: os.getenv("GROQ_API_KEY") or None)
     groq_model: str = field(default_factory=lambda: os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL))
     data_dir: Path = field(
         default_factory=lambda: Path(os.getenv("POLICYLENS_DATA_DIR", str(PROJECT_ROOT / ".local_data"))).expanduser().resolve()

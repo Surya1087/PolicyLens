@@ -15,6 +15,7 @@ import streamlit as st
 
 from app.agents.interactive import analyze_request
 from config.settings import get_settings
+from llm.backup import GeminiClient
 from rag.models import PolicyLensError
 from rag.rag_pipeline import RAGPipeline
 
@@ -64,6 +65,8 @@ def display_result(result: dict, key: str) -> None:
         st.dataframe(rows, use_container_width=True, hide_index=True)
         st.caption("Verify these extracted values against your bill. A missing value is not inferred.")
         st.subheader("Clause cross-check — no decision")
+    if result.get("provider"):
+        st.caption("Generation provider — " + result["provider"])
     if result.get("cached"):
         st.caption("Reused from this session. No new request was sent.")
     with st.container(border=True):
@@ -112,13 +115,31 @@ def action_intro(title: str, description: str, note: str | None = None) -> None:
         st.info(note)
 
 
-def analyze(route: str, result_key: str, **kwargs) -> None:
+def demo_backup_allowed(state, route, *, demo_bill=False, confirmed_question=False):
+    """Trust only server-selected demo sources. Upload filenames are never proof."""
+    if not (state.get("generation_enabled") and state.get("backup_enabled") and state.get("policy_demo")):
+        return False
+    if route == "Claim Check":
+        return demo_bill
+    if route == "Compare Policies":
+        return bool(state.get("policy_b_demo"))
+    if route == "Ask Question":
+        return confirmed_question
+    return route in {"Executive Summary", "Risk Analysis"}
+
+
+def analyze(route: str, result_key: str, *, demo_bill=False, confirmed_question=False, **kwargs) -> None:
     st.session_state.results.pop(result_key, None)
     try:
         with st.spinner("Retrieving policy clauses and validating the analysis…"):
+            backup = None
+            if demo_backup_allowed(st.session_state, route, demo_bill=demo_bill,
+                                   confirmed_question=confirmed_question):
+                settings = get_settings()
+                backup = GeminiClient(settings.gemini_api_key, settings.gemini_model)
             result = analyze_request(
                 pipeline(), route, generate=st.session_state.generation_enabled,
-                cache=st.session_state.analysis_cache, **kwargs,
+                cache=st.session_state.analysis_cache, backup=backup, **kwargs,
             )
         st.session_state.results[result_key] = result
     except PolicyLensError as exc:
@@ -133,6 +154,10 @@ def ingest(source, filename: str, slot: str) -> None:
             document = pipeline().ingest(source, filename=filename)
         if slot == "policy":
             st.session_state.pop("policy_b", None)
+            st.session_state.pop("policy_b_demo", None)
+        st.session_state[slot + "_demo"] = (
+            isinstance(source, Path) and source.resolve().parent == (ROOT / "data/insurance").resolve()
+        )
         st.session_state.analysis_cache = {}
         st.session_state[slot] = document
         st.session_state.results = {}
@@ -172,7 +197,14 @@ def main() -> None:
             else:
                 st.info("Add GROQ_API_KEY to your local .env, then restart Streamlit. Session indexing works without a key.")
             consent = st.checkbox("Use Groq for explanations. Send policy passages, my question and, for bills, the procedure or diagnosis and elapsed days.", key="consent")
-            st.caption("No OCR, paid API, or cloud vector database. Groq generation is an external network request. Avoid real patient identifiers in demonstrations.")
+            backup_consent = st.checkbox(
+                "Allow Gemini backup for bundled demos if Groq is temporarily unavailable.",
+                disabled=not (settings.groq_api_key and settings.gemini_api_key and consent),
+                key="gemini_consent",
+            )
+            st.caption("Unpaid Gemini requests may be reviewed by people. Never enter personal, confidential or sensitive details. Uploads stay out of Gemini.")
+            if not settings.gemini_api_key:
+                st.caption("Optional backup is off. Configure GEMINI_API_KEY on the server to enable it.")
             if st.button("Clear on-screen session", use_container_width=True):
                 st.session_state.clear()
                 st.rerun()
@@ -200,10 +232,18 @@ def main() -> None:
         middle.metric("Passages ready", len(policy.chunks))
         right.metric("Privacy", "Session index")
     enabled = bool(settings.groq_api_key and consent)
-    if st.session_state.get("generation_enabled", enabled) != enabled:
+    backup_enabled = bool(enabled and settings.gemini_api_key and backup_consent)
+    if (st.session_state.get("generation_enabled", enabled) != enabled
+            or st.session_state.get("backup_enabled", False) != backup_enabled):
         st.session_state.results = {}
         st.session_state.analysis_cache = {}
     st.session_state.generation_enabled = enabled
+    st.session_state.backup_enabled = backup_enabled
+    if backup_enabled:
+        if st.session_state.get("policy_demo"):
+            st.caption("Gemini backup enabled for demo inputs only. Each provider gets at most one attempt.")
+        else:
+            st.caption("Uploaded policy · Gemini backup disabled. Groq can still generate explanations.")
     if not enabled:
         st.info("Passage mode · Search and inspect sources without sending requests to Groq.")
     tabs = st.tabs(["🧾 Quick summary", "💬 Ask a question", "🔎 Find things to review", "🏥 Check a bill", "⚖️ Compare policies", "📄 Read source pages"])
@@ -219,8 +259,15 @@ def main() -> None:
         if question != st.session_state.get("last_question"):
             st.session_state.results.pop("question", None)
             st.session_state.last_question = question
+            st.session_state.pop("demo_question", None)
+        confirmed_question = False
+        if backup_enabled and st.session_state.get("policy_demo") and question.strip():
+            confirmed_question = st.checkbox(
+                "This question contains no personal, sensitive or confidential information. Allow Gemini backup for it.",
+                key="demo_question",
+            )
         if st.button("Get an answer" if enabled else "Search policy", disabled=not question.strip(), type="primary"):
-            analyze("Ask Question", "question", policy_id=policy.policy_id, query=question.strip())
+            analyze("Ask Question", "question", policy_id=policy.policy_id, query=question.strip(), confirmed_question=confirmed_question)
         if "question" in st.session_state.results:
             display_result(st.session_state.results["question"], "question")
     with tabs[2]:
@@ -243,19 +290,27 @@ def main() -> None:
         source = demo_bill.read_bytes() if demo_bill else (bill.getvalue() if bill is not None else None)
         if source:
             st.text("Active bill — " + (demo_bill.name if demo_bill else bill.name))
+        if backup_enabled and (start_iso or demo_bill is None):
+            st.caption("Gemini is disabled for uploads and user-supplied dates.")
         signature = (hashlib.sha256(source).hexdigest() if source else None, start_iso, policy.policy_id)
         if signature != st.session_state.get("bill_signature"):
             st.session_state.results.pop("claim", None)
             st.session_state.bill_signature = signature
         if st.button("Check Claim", disabled=source is None, type="primary"):
-            analyze("Claim Check", "claim", policy_id=policy.policy_id, bill_source=source, policy_start_date=start_iso)
+            analyze("Claim Check", "claim", policy_id=policy.policy_id, bill_source=source, policy_start_date=start_iso,
+                    demo_bill=demo_bill is not None and start_iso is None)
         if "claim" in st.session_state.results:
             display_result(st.session_state.results["claim"], "claim")
     with tabs[4]:
         action_intro("Compare policies", "Place two indexed policies side by side to explore differences.")
         second = st.file_uploader("Second insurance policy PDF", type=["pdf"], key=f"second_policy-{st.session_state.session_id}")
-        if st.button("Add comparison policy", disabled=second is None):
-            ingest(second.getvalue(), second.name, "policy_b")
+        second_sample = st.selectbox("Or select a second reference brochure", [None, *samples],
+                                     format_func=lambda p: "Use my upload" if p is None else p.name)
+        if st.button("Add comparison policy", disabled=second is None and second_sample is None):
+            if second_sample is not None:
+                ingest(second_sample, second_sample.name, "policy_b")
+            else:
+                ingest(second.getvalue(), second.name, "policy_b")
         policy_b = st.session_state.get("policy_b")
         if policy_b:
             st.caption(f"Comparison document: {policy_b.filename}")

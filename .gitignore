@@ -28,3 +28,4 @@ data/chroma/
 
 # Evaluation runtime outputs (keep labels/scripts, not generated traces)
 evaluation/results/
+.streamlit/secrets.toml
