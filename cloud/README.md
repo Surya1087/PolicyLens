@@ -20,3 +20,15 @@ The first indexing operation fetches a pinned public MiniLM tokenizer and ONNX m
 The local app and command-line evaluation retain their existing PyTorch and Chroma setup. To run the optional model comparison test, set POLICYLENS_TEST_ONNX_DIR to a local MiniLM snapshot containing both the sentence-transformers files and onnx/model.onnx.
 
 [Deployment documentation](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy) · [Viewer access](https://docs.streamlit.io/deploy/streamlit-community-cloud/share-your-app)
+
+## Upload recovery
+
+Choose **Change policy** to pause the previous results. Wait for the app to reconnect before uploading a file. If the uploader reports HTTP 400, choose **Use alternate upload (HTTP 400)** and reselect the PDF. This sends the file over Streamlit's connected session instead of the separate HTTP uploader. Wait for the received filename and size, then select **Use uploaded policy**. **Reset upload** creates a fresh picker. Cancelling returns to the previous policy without its old answers. Neither method can work while disconnected. A lost session may require a reload and a fresh upload.
+
+For local browser regression testing, install Playwright and its Chromium browser in a development environment. Run the hosted entry point on localhost port 8549 with the readiness flag enabled and no provider keys. Execute `python scripts/check_uploads.py` from the repository root. The test uses the public brochure and simulates a rejected HTTP upload.
+
+## Optional provider checks
+
+Keep the existing readiness setting. In the private app's Streamlit Secrets settings, add GROQ_API_KEY as a top-level TOML string. GEMINI_API_KEY is optional and restricted to approved public demos. Never paste credentials into chat or commit them. After restart, choose the built-in Optima Lite sample and enable Groq under **Privacy & AI**. Choose a provider and a sample question, then run the test. Testing Gemini also requires backup consent.
+
+Each test uses one request, without retries or automatic fallback, and checks the expected number and citation for room rent on page 9 or cataract on page 11. A successful check is limited to that particular fact. It does not certify other answers or claim eligibility. For local-only use leave consent off.

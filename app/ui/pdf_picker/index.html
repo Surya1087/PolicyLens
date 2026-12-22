@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+body{margin:0;font:14px system-ui;color:#103b3c}
+input{width:100%;font:inherit}
+input::file-selector-button{background:#08725f;color:white;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}
+output{display:block;margin-top:5px}
+</style>
+<input type="file" accept=".pdf,application/pdf" aria-label="Choose a PDF for direct transfer" disabled>
+<output aria-live="polite"></output>
+<script>
+const picker=document.querySelector('input'), statusLine=document.querySelector('output');
+const send=(type,fields={})=>window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...fields},location.origin);
+let maxBytes, submitted=false;
+window.addEventListener('message', event=>{
+  if(event.origin!==location.origin || event.source!==window.parent || event.data.type!=='streamlit:render') return;
+  maxBytes=event.data.args.limit;
+  picker.disabled=submitted || event.data.disabled;
+  if(submitted) statusLine.textContent='Check the received filename below. To choose another PDF, reset the upload.';
+  send('setFrameHeight',{height:86});
+});
+picker.onchange=async()=>{
+  const file=picker.files[0];
+  if(!file) return;
+  const name=new TextEncoder().encode(file.name);
+  if(file.size===0 || file.size>maxBytes || name.length>1024 || !/\.pdf$/i.test(file.name)){
+    statusLine.textContent='Choose a non-empty PDF within the size limit.';
+    picker.value='';
+    return;
+  }
+  picker.disabled=true;
+  statusLine.textContent='Transferring PDF… Wait for confirmation below.';
+  try{
+    const bytes=new Uint8Array(2+name.length+file.size);
+    new DataView(bytes.buffer).setUint16(0,name.length);
+    bytes.set(name,2);
+    bytes.set(new Uint8Array(await file.arrayBuffer()),2+name.length);
+    submitted=true;
+    send('setComponentValue',{dataType:'bytes',value:bytes});
+    picker.value='';
+  }catch{
+    statusLine.textContent='Could not read this PDF. Reset the upload and try again.';
+    picker.disabled=false;
+  }
+};
+send('componentReady',{apiVersion:1});
+</script>
+</html>

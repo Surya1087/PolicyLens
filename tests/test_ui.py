@@ -125,3 +125,19 @@ def test_question_uses_only_relevant_details_and_hides_raw_results():
     assert any(t.value == text for t in app.tabs[5].text)
     app.text_area[0].set_value("What is my bonus?").run()
     assert "question" not in app.session_state["results"]
+
+
+def test_policy_switch_pauses_results_and_cancel_keeps_original():
+    app = workspace()
+    app.session_state["results"] = {"summary": {"sources": []}}
+    next(b for b in app.button if b.label == "Change policy").click().run()
+    assert not app.exception and not app.tabs and not app.session_state["results"]
+    assert app.session_state["policy"].filename == "policy.pdf"
+    key = "method-policy_upload-" + app.session_state["session_id"]
+    app.checkbox(key=key).check().run()
+    old = app.session_state["picker-policy_upload"]
+    next(b for b in app.button if b.label == "Reset upload").click().run()
+    assert app.session_state["picker-policy_upload"] != old
+    next(b for b in app.button if b.label.startswith("Cancel and return")).click().run()
+    assert not app.exception and len(app.tabs) == 6
+    assert app.session_state["policy"].filename == "policy.pdf"

@@ -17,10 +17,13 @@ if str(ROOT) not in sys.path:
 
 import streamlit as st
 
+from app.ui.uploads import upload
 from app.agents.reader import details, focused, overview, related, review
 from app.agents.interactive import analyze_request
 from config.settings import get_settings
 from llm.backup import GeminiClient
+from llm.groq_client import GroqClient
+from app.agents.provider_check import CASES, run_check
 from rag.models import PolicyLensError
 from rag.rag_pipeline import RAGPipeline
 
@@ -50,8 +53,7 @@ def policy_inputs(samples):
     with left, st.container(border=True):
         st.markdown("### Upload a policy")
         st.caption("Select a text-based PDF up to 25 MB. Scans need OCR first.")
-        uploaded = st.file_uploader("Insurance policy PDF", type=["pdf"], label_visibility="collapsed",
-                                    key=f"policy_upload-{st.session_state.session_id}")
+        uploaded = upload("Insurance policy PDF", "policy_upload")
         if st.button("Use uploaded policy", disabled=uploaded is None, use_container_width=True,
                      type="primary", icon=":material/upload_file:"):
             ingest(uploaded.getvalue(), uploaded.name, "policy")
@@ -181,6 +183,11 @@ def local_view(result, key):
 def display_result(result: dict, key: str) -> None:
     for warning in result.get("warnings", []) + result.get("bill_warnings", []):
         st.warning(warning)
+    active = st.session_state.policy
+    if st.session_state.get("policy_demo"):
+        st.caption("Sample brochure · " + sample_name(Path(active.filename)))
+    else:
+        st.text("Based on " + active.filename)
     export = result
     with st.container(border=True):
         if key == "claim":
@@ -270,9 +277,13 @@ def analyze(route: str, result_key: str, *, demo_bill=False, confirmed_question=
 
 def ingest(source, filename: str, slot: str) -> None:
     try:
-        with st.spinner("Parsing pages and building the local policy index…"):
+        with st.status("Reading the PDF and indexing its pages…") as progress:
+            st.caption("The first document can take longer while the search model loads.")
             document = pipeline().ingest(source, filename=filename)
+            progress.update(label="Index ready", state="complete")
         if slot == "policy":
+            st.session_state.pop("switching", None)
+            st.session_state.session_id = uuid4().hex
             st.session_state.pop("policy_b", None)
             st.session_state.pop("policy_b_demo", None)
         st.session_state[slot + "_demo"] = (
@@ -291,7 +302,38 @@ def ingest(source, filename: str, slot: str) -> None:
     except PolicyLensError as exc:
         st.error(str(exc))
     except Exception:
-        st.error("Indexing failed. Check disk space and install the pinned dependencies. The previous active policy is unchanged.")
+        st.error("Indexing failed. Reset the upload and try again. The active policy has not changed.")
+
+
+def provider_check(settings, consent, backup_consent):
+    if not consent or not settings.groq_api_key:
+        return
+    st.markdown("#### Check AI answers")
+    policy = st.session_state.get("policy")
+    if not policy or not st.session_state.get("policy_demo") or not policy.filename.startswith("OptimaLite"):
+        st.caption("Select the bundled Optima Lite sample to check AI answers against known pages.")
+        return
+    providers = ["Groq"]
+    if settings.gemini_api_key and backup_consent:
+        providers.append("Gemini")
+    name = st.selectbox("Provider to check", providers)
+    topic = st.selectbox("Sample question", list(CASES))
+    st.caption("One request using the public sample. This checks a number and citation, not overall accuracy.")
+    if st.button("Test " + name + " on sample"):
+        client = (GroqClient(max_retries=0) if name == "Groq" else
+                  GeminiClient(settings.gemini_api_key, settings.gemini_model))
+        try:
+            with st.spinner("Checking the answer against the brochure…"):
+                matched, expected, page, statement = run_check(pipeline(), policy.policy_id, client, topic)
+            if matched:
+                st.success(f"{name} matched the expected number and cited page {page}.")
+                st.text(statement)
+            else:
+                st.warning(f"{name} responded, but the check could not confirm {expected} on page {page}.")
+        except PolicyLensError as exc:
+            st.text(str(exc))
+        except Exception:
+            st.warning("Could not complete the provider check. Local reading remains available.")
 
 
 def main(*, hosted=False) -> None:
@@ -312,9 +354,9 @@ def main(*, hosted=False) -> None:
         with st.popover("Privacy & AI", icon=":material/tune:", use_container_width=True):
             st.caption(f"AI access details (advanced) · Model: {settings.groq_model}")
             if settings.groq_api_key:
-                st.success("Groq API key is configured (not yet verified).")
+                st.success("Groq key configured.")
             else:
-                st.info("Add GROQ_API_KEY to your local .env, then restart Streamlit. Session indexing works without a key.")
+                st.info("Local reading is available. To enable AI, add GROQ_API_KEY in Streamlit app settings under Secrets." if hosted else "Add GROQ_API_KEY to your local .env and restart to enable AI.")
             consent = st.checkbox("Use Groq for explanations. Send policy passages, my question and, for bills, the procedure or diagnosis and elapsed days.", key="consent")
             backup_consent = st.checkbox(
                 "Allow Gemini backup for bundled demos if Groq is temporarily unavailable.",
@@ -324,6 +366,7 @@ def main(*, hosted=False) -> None:
             st.caption("Unpaid Gemini requests may be reviewed by people. Never enter personal, confidential or sensitive details. Uploads stay out of Gemini.")
             if not settings.gemini_api_key:
                 st.caption("Optional backup is off. Configure GEMINI_API_KEY on the server to enable it.")
+            provider_check(settings, consent, backup_consent)
             if st.button("Clear on-screen session", use_container_width=True):
                 st.session_state.clear()
                 st.rerun()
@@ -357,8 +400,18 @@ def main(*, hosted=False) -> None:
         st.html(f'<div class="pl-eyebrow">Active policy</div><div class="pl-doc">{escape(title)}</div>'
                 f'<div class="pl-meta"><span class="pl-tag">{mode}</span>'
                 f'<span><b>{len(policy.pages)}</b> pages</span></div>')
-    with st.expander("Change policy", icon=":material/swap_horiz:"):
+    if st.session_state.get("switching"):
+        st.info("Answers are paused until you confirm a new policy or return to the active one.")
+        if st.button("Cancel and return to active policy"):
+            st.session_state.pop("switching")
+            st.rerun()
         policy_inputs(samples)
+        return
+    if st.button("Change policy", icon=":material/swap_horiz:"):
+        st.session_state.switching = True
+        st.session_state.results = {}
+        st.session_state.analysis_cache = {}
+        st.rerun()
     st.caption("Check the original wording and your policy schedule. PolicyLens cannot approve or reject claims.")
     tabs = st.tabs(["Overview", "Ask", "Risks", "Bill check", "Compare", "Pages"])
     with tabs[0]:
@@ -400,9 +453,11 @@ def main(*, hosted=False) -> None:
     with tabs[3]:
         action_intro("Claim Check", "Match a medical bill or treatment report to relevant policy clauses.", "This is a factual cross-check, not a verdict. It does not approve, reject, or determine coverage for your claim.")
         st.caption("Use a digital bill with one labelled line such as Procedure: Cataract surgery. Check extracted fields against the bill.")
-        bill = st.file_uploader("Medical bill or treatment report PDF", type=["pdf"], key=f"bill_upload-{st.session_state.session_id}")
+        bill = upload("Medical bill or treatment report PDF", "bill_upload")
         demo_bills = sorted((ROOT / "data" / "synthetic_bills").glob("*.pdf"))
         demo_bill = st.selectbox("Or choose a synthetic demonstration bill", [None, *demo_bills], format_func=lambda p: "Use my upload" if p is None else p.name)
+        if bill is not None and demo_bill is not None:
+            st.warning("Select Use my upload or reset the upload before checking the sample bill.")
         if demo_bill is not None:
             labels = json.loads((ROOT / "data/evaluation/claim_labels.json").read_text())
             paired = next((case["policy_file"] for case in labels if case["bill_file"] == demo_bill.name), None)
@@ -412,6 +467,8 @@ def main(*, hosted=False) -> None:
         start = st.date_input("Policy start date", value=None, disabled=not has_start)
         start_iso = start.isoformat() if has_start and start else None
         source = demo_bill.read_bytes() if demo_bill else (bill.getvalue() if bill is not None else None)
+        if bill is not None and demo_bill is not None:
+            source = None
         if source:
             st.text("Active bill — " + (demo_bill.name if demo_bill else bill.name))
         if backup_enabled and (start_iso or demo_bill is None):
@@ -427,20 +484,30 @@ def main(*, hosted=False) -> None:
             display_result(st.session_state.results["claim"], "claim")
     with tabs[4]:
         action_intro("Compare policies", "Place two indexed policies side by side to explore differences.")
-        second = st.file_uploader("Second insurance policy PDF", type=["pdf"], key=f"second_policy-{st.session_state.session_id}")
+        second = upload("Second insurance policy PDF", "second_policy")
         second_sample = st.selectbox("Or select a second reference brochure", [None, *samples],
                                      format_func=lambda p: "Use my upload" if p is None else sample_name(p))
-        if st.button("Add comparison policy", disabled=second is None and second_sample is None):
+        if second is not None and second_sample is not None:
+            st.warning("Select Use my upload or reset the upload before adding the sample.")
+        if st.button("Add comparison policy", disabled=(second is None) == (second_sample is None)):
             if second_sample is not None:
                 ingest(second_sample, second_sample.name, "policy_b")
             else:
                 ingest(second.getvalue(), second.name, "policy_b")
         policy_b = st.session_state.get("policy_b")
+        pending = second_sample is not None and second is not None
         if policy_b:
+            if second_sample is not None:
+                pending |= not st.session_state.get("policy_b_demo") or policy_b.filename != second_sample.name
+            if second is not None:
+                pending |= hashlib.sha256(second.getbuffer()).hexdigest() != policy_b.policy_id
+            if pending:
+                st.session_state.results.pop("comparison", None)
+                st.info("Add the selected policy before comparing.")
             st.text("Policy B · " + policy_b.filename)
             if policy_b.policy_id == policy.policy_id:
                 st.warning("Choose a different second policy before comparing.")
-        if st.button("Compare policies" if enabled else "Compare key details", disabled=policy_b is None or policy_b.policy_id == policy.policy_id, type="primary"):
+        if st.button("Compare policies" if enabled else "Compare key details", disabled=pending or policy_b is None or policy_b.policy_id == policy.policy_id, type="primary"):
             analyze("Compare Policies", "comparison", policy_id=policy.policy_id, policy_id_b=policy_b.policy_id)
         if "comparison" in st.session_state.results:
             display_result(st.session_state.results["comparison"], "comparison")
