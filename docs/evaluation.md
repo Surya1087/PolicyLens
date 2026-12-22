@@ -145,3 +145,16 @@ this is not an independent test set. Rankings varied on reloading Chroma.
 
 Short excerpt IDs reduce prompt characters. Hosted token usage, answer
 quality and provider quota savings were not measured in this run.
+
+## Phase 4 grounding checks
+
+The evaluator scores the actual quoted text attached to accepted statements,
+risk findings and claim selections, using the source chunk's physical page.
+An anchor elsewhere in a retrieved passage can improve retrieval recall but
+does not count as a cited anchor. Older whole-passage citation scores are not
+directly comparable. Missing quotes receive no credit.
+
+Run `python -m pytest -q tests/test_grounding.py` to exercise paired rejection
+and acceptance examples, quote-only scoring, comparison attribution and the
+Streamlit evidence view. These are deterministic regression checks. They do
+not estimate the rate of hallucinations in live model answers.

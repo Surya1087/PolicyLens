@@ -77,6 +77,18 @@ def _actual_contexts(result: dict[str, Any]) -> list[dict[str, Any]]:
     return contexts
 
 
+def _quoted_evidence(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """Score just the surviving quotes, using source metadata for physical pages."""
+    pages = {source["id"]: source["page"] for source in result.get("sources", [])}
+    quotes = []
+    for item in [*result.get("facts", []), *result.get("findings", [])]:
+        citations = [item["citation"]] if "citation" in item else item.get("citations", [])
+        for citation in citations:
+            if citation["id"] in pages:
+                quotes.append({"page": pages[citation["id"]], "text": citation["quote"]})
+    return quotes
+
+
 def _default_pipeline_factory() -> Any:
     from rag.pipeline import RAGPipeline
     return RAGPipeline()
@@ -161,16 +173,12 @@ def run(
                     time.sleep(2 ** attempt)
             assert result is not None
             contexts = _actual_contexts(result)
-            citations = [chunk_dict(item) for item in result.get("sources", [])]
+            citations = _quoted_evidence(result)
             row.update(retrieval_scores(contexts, case["anchors"]))
             row.update(citation_scores(citations, case["anchors"]))
             row["status"] = "success"
 
             if mode == "claim-full":
-                # Evaluate the clause actually quoted, not unrelated text elsewhere in its chunk.
-                cited_quotes = [{"page": f["page"], "text": f["citation"]["quote"]}
-                                for f in result.get("findings", []) if "citation" in f]
-                row.update(citation_scores(cited_quotes, case["anchors"]))
                 if not case["anchors"]:
                     row["no_label_abstention"] = float(not result.get("findings"))
                 row["bill_field_accuracy"] = bill_field_accuracy(result.get("bill_fields", {}), case["expected_bill_fields"])

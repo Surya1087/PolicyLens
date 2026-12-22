@@ -62,7 +62,7 @@ Repeated procedure lines require manual review. Scanned, itemized and unlabelled
 3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. Leave `GROQ_MODEL=llama-3.3-70b-versatile` unless Groq documents a supported free-tier Llama replacement.
 4. Never paste a key into source code, screenshots, evaluation reports, or chat. Never upload `.env`.
 
-After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. A provider error falls back to passage mode. Citation checks catch some direct contradictions and unsupported digits but cannot establish semantic accuracy. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
+After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. A provider error falls back to passage mode. Open **Check each statement against its quotation** to inspect accepted explanations alongside the cited page. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
 
 ## 2. Run
 
@@ -99,6 +99,24 @@ The cataract bill says **phacoemulsification**, not cataract. Clinical query exp
 - Safe claim cross-checks: the model selects predefined clause topics and verbatim citations. **The application—not generated prose—renders the findings.** Only exact quotations from retrieved passages survive validation; `claim_status` is always `not_assessed`.
 - Missing PDF/key, encrypted or malformed PDF, scans, rate limits, malformed model JSON, unsupported citations and partial risk-review failures are handled explicitly.
 - Synthetic-fixture evaluation with separate retrieval-only and real-model end-to-end modes.
+
+## How generated explanations are checked
+
+The local validator checks quote boundaries, explicit negation, common service
+terms, currencies, percentages, durations, payment frequency and selected
+conditions. Comparisons should name Policy A and Policy B before their amounts.
+Claim Check requires a matching phrase for the selected clause topic and keeps
+the status unassessed. These checks add no external calls or model downloads.
+
+Accepted facts include their original quotation and source ID in the JSON
+download. A partial result means some statements were withheld. Insufficient
+evidence means no supported statement survived. Neither status establishes
+coverage or exclusion. Passage mode shows search matches without generation.
+
+The checks use English patterns. They may withhold a correct paraphrase,
+including an equivalent duration in different units. They can miss conflicting
+clauses, changes of subject, unsupported interpretations or omitted exceptions.
+Check the original wording before relying on a result.
 
 ## Architecture and source layout
 

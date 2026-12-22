@@ -10,6 +10,7 @@ from rag.bill_extractor import BillExtractor, extract_local
 from rag.models import PolicyLensError
 from rag.rag_pipeline import claim_retrieval_query
 
+from .grounding import clause_supported
 from .base import evidence_call, Citation, StrictModel, chunk_dict, llm_or_default, limit_context
 
 DISCLAIMER = "This is a factual document cross-check, not a coverage or claim decision. Only the insurer can assess the claim under the complete policy and submitted records."
@@ -58,7 +59,7 @@ class ClaimAgent:
             "retrieved_contexts": [chunk_dict(c) for c in chunks],
         }
         if not chunks:
-            return {"answer": _bill_intro(bill_fields, interval) + "\n\n" + DISCLAIMER, "sources": [], "findings": [], **base}
+            return {"evidence_status": "insufficient", "answer": _bill_intro(bill_fields, interval) + "\nNo policy passages were retrieved.\n" + DISCLAIMER, "sources": [], "findings": [], **base}
         def passages():
             return {**base, "mode": "passages", "sources": base["retrieved_contexts"], "findings": [],
                     "answer": _bill_intro(bill_fields, interval) + "\nPossible matches only. " + DISCLAIMER}
@@ -85,7 +86,7 @@ class ClaimAgent:
                 chunk = by_id.get(citation.id)
                 quote = citation.quote.strip()
                 key = (selection.topic, citation.id, " ".join(quote.split()).casefold())
-                if chunk is None or not quote or key in seen or key[2] not in " ".join(chunk.text.split()).casefold():
+                if chunk is None or key in seen or not clause_supported(selection.topic, quote, chunk.text):
                     warnings.append("An unsupported or duplicate clause selection was removed.")
                     continue
                 seen.add(key)
@@ -101,7 +102,9 @@ class ClaimAgent:
         if lines:
             answer += "\n\n" + "\n".join(f"- {line}" for line in lines)
         answer += "\n\n" + DISCLAIMER
-        result = {"answer": answer, "sources": [chunk_dict(c) for c in used.values()], "findings": findings, **base}
+        if not findings:
+            answer += "\nNo supported clause was selected. This does not establish whether a term applies."
+        result = {"evidence_status": "cited" if findings else "insufficient", "answer": answer, "sources": [chunk_dict(c) for c in used.values()], "findings": findings, **base}
         if warnings:
             result["warnings"] = warnings
         return result

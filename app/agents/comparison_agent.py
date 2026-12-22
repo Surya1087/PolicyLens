@@ -4,6 +4,7 @@ from rag.models import PolicyLensError
 from prompts.prompt import COMPARISON_SYSTEM, COMPARISON_TASK
 
 from .base import evidence_call, FactResponse, fact_result, facet_context, llm_or_default
+from .grounding import comparison_supported
 from .summary_agent import SUMMARY_FACETS
 
 
@@ -27,13 +28,19 @@ class ComparisonAgent:
             COMPARISON_SYSTEM,
             COMPARISON_TASK + " Request: " + query, chunks, labels=labels,
         )
-        # A comparison statement is accepted only with evidence from both policies.
-        response.items = [
-            item for item in response.items
-            if {labels.get(citation.id) for citation in item.citations} >= {"A", "B"}
-        ]
-        return fact_result(
-            response.items, chunks, empty="No supported comparison could be produced.",
+        supported = []
+        for item in response.items:
+            quotes = {label: [c.quote for c in item.citations if labels.get(c.id) == label]
+                      for label in ("A", "B")}
+            if comparison_supported(item.statement, quotes):
+                supported.append(item)
+        result = fact_result(
+            supported, chunks, empty="No supported comparison could be produced.",
             retrieved=chunks,
             extras={"policy_ids": [policy_id, policy_id_b], "scope": "Comparison is limited to retrieved excerpts and is not a recommendation."},
         )
+        if len(supported) != len(response.items):
+            result.setdefault("warnings", []).append("A comparison lacked support from the correct policies.")
+            if result["facts"]:
+                result["evidence_status"] = "partial"
+        return result

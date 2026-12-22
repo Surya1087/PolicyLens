@@ -69,6 +69,16 @@ def display_result(result: dict, key: str) -> None:
     with st.container(border=True):
         st.markdown("#### Retrieved passages" if result.get("mode") == "passages" else "#### Analysis")
         st.text(result.get("answer", "No supported answer was returned."))
+    if result.get("evidence_status") == "insufficient":
+        st.info("Insufficient evidence. Check the original pages before drawing a conclusion.")
+    if result.get("facts"):
+        sources = {s["id"]: s for s in result["sources"]}
+        with st.expander("Check each statement against its quotation"):
+            for fact in result["facts"]:
+                st.text(fact["statement"])
+                for citation in fact["citations"]:
+                    source = sources[citation["id"]]
+                    st.text(f"{source['source']} · Page {source['page']} — {citation['quote']}")
     if result.get("scope"):
         st.caption(result["scope"])
     if "scan" in result:

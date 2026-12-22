@@ -57,6 +57,7 @@ class RiskAgent:
         if ambiguity["answer"]:
             answer += "\n\nAmbiguity scan:\n" + ambiguity["answer"]
         result = {
+            "facts": baseline.get("facts", []),
             "answer": answer, "sources": sources, "retrieved_contexts": contexts,
             "findings": ambiguity["findings"], "ambiguity_flags": ambiguity["ambiguity_flags"],
             "scan": ambiguity["scan"],

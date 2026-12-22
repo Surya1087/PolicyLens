@@ -68,6 +68,7 @@ def analyze_request(pipeline, route, *, generate, cache, client=None, **kwargs):
             baseline = RiskAgent(pipeline, client or GroqClient(max_retries=0)).baseline(**kwargs)
             result["answer"] = baseline["answer"] + "\n\nLocal scan — " + result["answer"]
             result["mode"] = "analysis"
+            result["facts"] = baseline.get("facts", [])
             result["sources"] = list({c["id"]: c for c in baseline["sources"] + result["sources"]}.values())
             result["warnings"] = baseline.get("warnings", [])
             result["retrieved_contexts"] = baseline["retrieved_contexts"] + result["retrieved_contexts"]

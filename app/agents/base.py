@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import re
 from typing import Any, Iterable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from llm import GroqClient
+from .grounding import conflict, quote_supported
 from rag.models import Chunk, PolicyLensError
 
 
@@ -100,13 +100,14 @@ def validate_facts(items: list[Fact], chunks: Iterable[Chunk]) -> tuple[list[Fac
         for citation in item.citations:
             chunk = by_id.get(citation.id)
             quote = citation.quote.strip()
-            if chunk is None or not quote or _normalize(quote) not in _normalize(chunk.text):
+            if chunk is None or not quote_supported(quote, chunk.text):
                 item_ok = False
                 break
-        if item_ok and _obvious_conflict(item):
-            item_ok = False
-        if not item_ok:
-            warnings.append("An unsupported generated statement was removed.")
+        reason = (conflict(item.statement, [c.quote for c in item.citations]) if item_ok
+                  else "A statement lacked a complete, matching quotation.")
+        if reason:
+            if reason not in warnings:
+                warnings.append(reason)
             continue
         valid.append(item)
         for citation in item.citations:
@@ -122,6 +123,8 @@ def fact_result(items: list[Fact], chunks: Iterable[Chunk], *, empty: str, extra
     chunk_list = list(chunks)
     valid, warnings, used = validate_facts(items, chunk_list)
     result = {
+        "evidence_status": "partial" if valid and warnings else "cited" if valid else "insufficient",
+        "facts": [item.model_dump() for item in valid],
         "answer": render_facts(valid) if valid else empty,
         "sources": [chunk_dict(chunk) for chunk in used],
         "retrieved_contexts": [chunk_dict(chunk) for chunk in unique_chunks(retrieved if retrieved is not None else chunk_list)],
@@ -158,10 +161,6 @@ def evidence_call(llm, model, system, instruction, chunks, *, labels=None, **con
     return response
 
 
-def _normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().casefold()
-
-
 def facet_context(pipeline, policy_id, facets, *, k=4, count=8, chars=14000):
     """Give each facet a first choice before taking second choices."""
     groups = [list(pipeline.retrieve(policy_id, facet, k=k)) for facet in facets]
@@ -178,18 +177,3 @@ def facet_context(pipeline, policy_id, facets, *, k=4, count=8, chars=14000):
         if len(ordered) == before:
             break
     return limit_context(ordered, max_chunks=count, max_chars=chars)
-
-
-def _obvious_conflict(item: Fact) -> bool:
-    """Conservative surface checks only. Passing does not establish entailment."""
-    statement = _normalize(item.statement)
-    evidence = " ".join(_normalize(c.quote) for c in item.citations)
-    number = r"\d+(?:,\d+)*(?:\.\d+)?%?"
-    def values(text):
-        return {v.replace(",", "") for v in re.findall(number, text)}
-    if values(statement) - values(evidence):
-        return True
-    negative = r"\b(?:excluded|not covered|not included|not payable)\b"
-    positive = r"\b(?:is|are|shall be|will be) (?:covered|included|payable)\b"
-    return bool((re.search(positive, statement) and re.search(negative, evidence))
-                or (re.search(negative, statement) and re.search(positive, evidence)))
