@@ -18,7 +18,7 @@ import streamlit as st
 
 from app.ui.uploads import upload
 from app.ui.reading import explain_page, formatted_page, report_html
-from app.agents.reader import details, focused, overview, related, review
+from app.agents.reader import cited_detail, details, extra_details, focused, overview, reading_notes, related, review
 from app.agents.interactive import analyze_request
 from config.settings import get_settings
 from llm.backup import GeminiClient
@@ -228,6 +228,7 @@ def local_view(result, key):
 
 def display_result(result: dict, key: str) -> None:
     sections = []
+    context_rows = []
     warnings = result.get("warnings", [])
     notes = list(result.get("bill_warnings", []))
     if warnings:
@@ -254,6 +255,8 @@ def display_result(result: dict, key: str) -> None:
                 st.text(interval)
                 sections.append(("Timing", interval))
         if result.get("facts"):
+            if key == "summary":
+                st.markdown("#### Key policy terms")
             sources = {s["id"]: s for s in result["sources"]}
             for fact in result["facts"]:
                 refs = []
@@ -272,6 +275,16 @@ def display_result(result: dict, key: str) -> None:
                     for citation in fact["citations"]:
                         source = sources[citation["id"]]
                         st.text(f"{source['source']} · Page {source['page']} — {citation['quote']}")
+            if key == "summary":
+                context_rows = document_items(active)
+                extra = list(extra_details(context_rows, result["facts"]))[:8]
+                if extra:
+                    st.markdown("#### More details from the document")
+                    render_details(extra)
+                    sections.extend((f"{d.topic} · Page {d.page}", d.answer) for d in extra)
+            elif key == "question":
+                context_rows = focused(st.session_state.question, document_items(active))
+                context_rows = [r for r in context_rows if cited_detail(r, result["facts"])]
         elif key == "claim" and result.get("findings"):
             for finding in result["findings"]:
                 st.caption(f"{finding['topic'].replace('_', ' ').title()} · Page {finding['page']}")
@@ -280,6 +293,12 @@ def display_result(result: dict, key: str) -> None:
         else:
             rows = local_view(result, key)
             sections.extend((f"{prefix}{d.topic} · Page {d.page}", d.answer) for prefix, d in rows)
+            if key in {"question", "summary", "risk"}:
+                context_rows = [d for _, d in rows if d in document_items(active)]
+        for heading, explanation in reading_notes(context_rows):
+            st.markdown(f"**{heading}**")
+            st.text(explanation)
+            sections.append((heading, explanation))
         if key == "claim":
             st.caption("Only your insurer can confirm if this bill is payable.")
     if "bill_fields" in result:

@@ -14,8 +14,9 @@ class Detail:
 
 # Only whole schedule rows are accepted. Do not turn examples in prose into limits.
 MONEY = r"(?:Rs\.?|INR|₹)\s*([\d,]+(?:\.\d+)?)(?:\s*/-)?"
+COVER_ROW = r"(?:basic |base )?(floater )?sum insured\s*:\s*" + MONEY
 ROWS = [
-    ("Basic cover", r"(?:basic |base )?(floater )?sum insured\s*:\s*" + MONEY,
+    ("Basic cover", COVER_ROW,
      lambda m: "₹" + m[2] + (" shared by the covered family members." if m[1] else " in basic cover.")),
     ("Policy type", r"policy type\s*:\s*(?:family )?floater",
      lambda m: "Family floater. Covered members share the basic limit."),
@@ -185,3 +186,87 @@ def overview(items, pages):
         if len(found) == 4:
             break
     return found
+
+
+def cited_detail(row, facts):
+    def normalize(value):
+        return re.sub(r"\s+", "", value.casefold()).replace("/-", "")
+
+    pattern = re.escape(normalize(row.quote)) + r"(?![\d,]|\.\d)"
+    return any(re.search(pattern, normalize(c["quote"])) for f in facts for c in f["citations"])
+
+
+def extra_details(items, facts):
+    """Supplement a generated overview only with independently matched schedule rows."""
+    seen = set()
+    for row in items:
+        key = (row.topic, row.answer)
+        if key in seen or cited_detail(row, facts):
+            continue
+        seen.add(key)
+        yield row
+
+
+def rupees(amount):
+    digits = str(amount)
+    groups = [digits[-3:]]
+    digits = digits[:-3]
+    while digits:
+        groups.insert(0, digits[-2:])
+        digits = digits[:-2]
+    return "₹" + ",".join(groups)
+
+
+def reading_notes(rows):
+    """Separate educational examples from quoted facts. Skip ambiguous amounts."""
+    topics = {row.topic for row in rows}
+    covers = {row.quote for row in rows if row.topic == "Basic cover"}
+    if len(covers) == 1:
+        match = re.fullmatch(COVER_ROW, next(iter(covers)), re.I)
+        if match and match[1]:
+            yield "How family cover works", (
+                "Everyone listed under the floater draws from one shared amount. "
+                "A payment for one member can reduce what remains for the others."
+            )
+            digits = match[2].replace(",", "")
+            if digits.isascii() and digits.isdigit() and 5 <= len(digits) <= 12:
+                total = int(digits)
+                paid = total * 2 // 5
+                if paid:
+                    yield "Example only", (
+                        f"If the full {rupees(total)} were available and the insurer paid "
+                        f"{rupees(paid)} for one member, {rupees(total - paid)} would remain "
+                        "for everyone together, assuming no other claims or extra cover. "
+                        "Check your current balance with the insurer."
+                    )
+        elif match:
+            yield "Understanding the amount", (
+                "This is the starting limit. Check whether it applies per person or across the family "
+                "and whether previous claims have reduced the available amount."
+            )
+        else:
+            yield "Choosing the right figure", (
+                "The brochure lists possible cover amounts. Look for the sum insured on your own "
+                "policy schedule to see which option was selected."
+            )
+    if "Room rent" in topics:
+        yield "Before booking a room", (
+            "Compare the hospital’s daily room charge with the daily limit. Ask whether a higher room "
+            "category would also affect how much the insurer pays for other hospital charges."
+        )
+        rates = {r.answer for r in rows if r.topic == "Room rent"}
+        if rates == {"Daily room rent is limited to 1% of the basic sum insured."}:
+            yield "Example only", (
+                "With a hypothetical basic cover of ₹5,00,000, 1% works out to ₹5,000 a day. "
+                "A ₹6,000 room would be ₹1,000 above that daily limit."
+            )
+    if "Waiting period" in topics:
+        yield "Checking a treatment date", (
+            "Find the waiting period for the specific treatment and confirm when it starts. "
+            "Ask whether earlier continuous coverage counts towards that wait."
+        )
+    if "Deductible" in topics:
+        yield "What you may pay", (
+            "A deductible is the amount you pay before the insurer starts contributing. "
+            "Check whether it applies to each claim or across the policy year."
+        )

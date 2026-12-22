@@ -45,3 +45,26 @@ def test_guidance_is_not_treated_as_a_verified_answer():
     tip, = overview(items, pages)
     assert tip.page == 3 and tip.quote == "deductible"
     assert not focused("What is my deductible?", items)
+
+
+def test_floater_explanation_and_supplement_are_grounded():
+    from app.agents.reader import cited_detail, extra_details, reading_notes
+    items = list(details([Page(2, "Basic Floater Sum Insured : Rs. 5,00,000/-\nBonus : Rs. 0/-")]))
+    facts = [{"citations": [{"quote": "Basic Floater Sum Insured : Rs. 5,00,000"}]}]
+    assert cited_detail(items[0], facts)
+    assert list(extra_details(items, facts)) == [items[1]]
+    notes = dict(reading_notes(focused("What is my sum insured?", items)))
+    assert "₹2,00,000" in notes["Example only"] and "₹3,00,000" in notes["Example only"]
+    assert "Bonus" not in str(notes)
+    other = list(details([Page(3, "Basic Floater Sum Insured : Rs. 8,00,000/-")]))
+    assert "₹4,80,000" in dict(reading_notes(other))["Example only"]
+    assert not list(reading_notes(items + other))
+
+
+def test_examples_stay_on_topic():
+    from app.agents.reader import reading_notes
+    items = list(details([Page(1, "Room rent: up to 1% of BSI per day\nWaiting period: 30 days")]))
+    notes = dict(reading_notes(focused("What is the room rent limit?", items)))
+    assert "₹5,000" in notes["Example only"]
+    assert "waiting" not in str(notes)
+    assert not list(reading_notes(focused("What is my sum insured?", items)))

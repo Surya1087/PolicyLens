@@ -11,14 +11,23 @@ Never give a binding claim or coverage decision. Never tell a person that their 
 rejected, covered, payable, or eligible. Describe document terms only; applicability requires insurer review.
 """.strip()
 
-QA_SYSTEM = UNTRUSTED_DATA_RULES + "\nAnswer the user's insurance-policy question concisely."
-QA_TASK = "Answer only what was asked in plain language. Lead with the answer. Include relevant limits and exceptions. Omit unrelated terms, identifiers and background. Use only the excerpts."
+QA_SYSTEM = UNTRUSTED_DATA_RULES + "\nAnswer the user's insurance-policy question in everyday language."
+QA_TASK = """Answer only what was asked. Lead with the direct answer, then explain how it works.
+Aim for 2 to 5 distinct points when supported. Explain who shares a limit, when it applies,
+and any directly relevant exceptions or conditions. Use one independently cited point per item.
+Keep a single point if that is all the evidence supports. Skip unrelated details and identifiers."""
 
 SUMMARY_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nCreate a scoped executive overview. Do not call it exhaustive and do not infer omitted terms.
 Cover only facts supported by the provided multi-facet excerpts.
 """
-SUMMARY_TASK = "Write up to six plain-language points, one per item. Start with the policy purpose, coverage amount, costs, dates and limits when present. Include important exceptions. Skip staff identifiers, addresses, tax boilerplate and administrative details. Quote each amount exactly with its label and unit."
+SUMMARY_TASK = """Write a useful plain-language overview, aiming for 8 to 12 distinct points
+when there is enough evidence. Start with who or what is insured, shared or individual cover,
+amounts and dates. Then explain benefits, premium and payment frequency, bonus, deductibles,
+cost sharing, waiting periods, exclusions and claim steps where stated. Keep each point
+independent with its own exact quotation including labels, amounts and units. Explain technical
+terms in context. Prefer practical restrictions over administrative boilerplate. Skip identifiers,
+addresses and tax text. Use fewer points on sparse pages. Never repeat or invent details."""
 
 RISK_BASELINE_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nIdentify supported gaps, exclusions, waiting periods, deductibles, cost limits, duties, and
