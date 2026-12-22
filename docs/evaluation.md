@@ -95,3 +95,30 @@ and that mode does not construct a Router or LLM. No expected clause names are
 appended by the evaluator. Actual retrieval contexts are saved to
 `raw_retrieval_records.jsonl`. Project `.env` is loaded
 before settings are refreshed; secret values are never copied into result files.
+
+## Hybrid retrieval comparison
+
+Run `python -m evaluation.compare_retrieval` to print a JSON report with ranks
+and metrics for each mode on the same indexed documents. This uses MiniLM and
+Chroma without Groq. The 12 claim queries use labelled procedure descriptions.
+Two have no target and are excluded from the scores. The 10 Q&A cases use their
+original questions. Summary and risk tasks use multiple searches and are outside
+this single-query comparison.
+
+One development run with all-MiniLM-L6-v2 and the bundled brochures produced
+the following results. Top 1 counts cases where the first passage matched at
+least one labelled anchor. MRR@6 averages reciprocal first-hit rank, scoring
+misses as zero. Recall@6 averages the proportion of anchors found per case.
+
+| Cases | Method | Top 1 | MRR@6 | Recall@6 |
+|---|---|---:|---:|---:|
+| Claims | MiniLM | 7/10 | 0.7917 | 1.00 |
+| Claims | BM25 | 10/10 | 1.0000 | 1.00 |
+| Claims | Hybrid | 8/10 | 0.8833 | 1.00 |
+| Q&A | MiniLM | 7/10 | 0.8033 | 1.00 |
+| Q&A | BM25 | 6/10 | 0.7533 | 1.00 |
+| Q&A | Hybrid | 6/10 | 0.7833 | 1.00 |
+
+Hybrid improved the claim ranking but lost one first-position hit on Q&A.
+These are small development sets. Approximate vector rankings can vary between
+runs. No extraction, answer correctness, or claim decisions were scored.

@@ -47,7 +47,7 @@ In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` 
 
 Skip Groq setup and open the app using the command below. Index Optima Lite and search for cataract surgery. Try the synthetic cataract bill. The app shows retrieved passages with page numbers and makes no Groq requests. Search matches can be unrelated. Verify the complete clause before relying on it.
 
-The interactive app uses local MiniLM retrieval and rule-based parsing on the machine running Streamlit. For bills, use one labelled line per field, for example:
+The interactive app uses local MiniLM + BM25 hybrid retrieval and rule-based parsing on the machine running Streamlit. For bills, use one labelled line per field, for example:
 
     Procedure: Cataract surgery
     Service date: 2026-05-20
