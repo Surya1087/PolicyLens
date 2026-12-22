@@ -137,3 +137,21 @@ def json_user(instruction: str, chunks: Iterable[Chunk], **context: Any) -> str:
 
 def _normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
+
+
+def facet_context(pipeline, policy_id, facets, *, k=4, count=8, chars=14000):
+    """Give each facet a first choice before taking second choices."""
+    groups = [list(pipeline.retrieve(policy_id, facet, k=k)) for facet in facets]
+    ordered, seen = [], set()
+    while len(ordered) < count:
+        before = len(ordered)
+        for group in groups:
+            while group:
+                chunk = group.pop(0)
+                if chunk.id not in seen:
+                    ordered.append(chunk)
+                    seen.add(chunk.id)
+                    break
+        if len(ordered) == before:
+            break
+    return limit_context(ordered, max_chunks=count, max_chars=chars)

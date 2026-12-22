@@ -5,7 +5,7 @@ import re
 from typing import Iterable
 
 from prompts.prompt import AMBIGUITY_TASK, RISK_BASELINE_SYSTEM, RISK_BASELINE_TASK, RISK_SYSTEM
-from .base import Citation, Fact, FactResponse, StrictModel, chunk_dict, excerpts, fact_result, limit_context, llm_or_default, model_call, unique_chunks, validate_facts
+from .base import Citation, Fact, FactResponse, StrictModel, chunk_dict, excerpts, fact_result, facet_context, llm_or_default, model_call, validate_facts
 
 RISK_FACETS = (
     "coverage gaps omitted benefits and conditions",
@@ -35,10 +35,7 @@ class RiskAgent:
         self.llm = llm_or_default(llm)
 
     def run(self, policy_id: str, query: str = "Identify notable policy risks and ambiguities") -> dict:
-        baseline_chunks = unique_chunks(
-            chunk for facet in RISK_FACETS for chunk in self.pipeline.retrieve(policy_id, facet, k=4)
-        )
-        baseline_chunks = limit_context(baseline_chunks, max_chunks=8, max_chars=14000)
+        baseline_chunks = facet_context(self.pipeline, policy_id, RISK_FACETS)
         if baseline_chunks:
             response = model_call(
                 self.llm, FactResponse, RISK_BASELINE_SYSTEM,

@@ -191,3 +191,19 @@ def test_bill_value_must_match_its_own_evidence(monkeypatch):
     }])).extract(b"fake")
     assert result["treatment_date"]["value"] == "2026-01-02"
     assert result["amount"]["value"] is None
+
+
+def test_balanced_context_and_distinct_documents():
+    from app.agents.summary_agent import SUMMARY_FACETS, SummaryAgent
+    class Many:
+        def retrieve(self, policy_id, query, k):
+            return [chunk(f"{policy_id}-{query}-{i}", policy=policy_id) for i in range(k)]
+
+    llm = FakeLLM([{"items": []}, {"items": []}])
+    agent = ComparisonAgent(Many(), llm)
+    with pytest.raises(PolicyLensError, match="different"):
+        agent.run("a", "a")
+    chosen = agent.run("a", "b")["retrieved_contexts"]
+    assert [item["policy_id"] for item in chosen] == ["a"] * 5 + ["b"] * 5
+    summary = SummaryAgent(Many(), llm).run("a")["retrieved_contexts"]
+    assert all(any(facet in c["id"] for c in summary) for facet in SUMMARY_FACETS)
