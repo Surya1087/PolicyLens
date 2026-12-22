@@ -8,8 +8,8 @@ enableCORS = true
 gatherUsageStats = false
 
 [theme]
-primaryColor = "#20639B"
-backgroundColor = "#F6FAFD"
-secondaryBackgroundColor = "#E8F3F6"
-textColor = "#173F5F"
+primaryColor = "#08725F"
+backgroundColor = "#F5F8F7"
+secondaryBackgroundColor = "#EAF1EF"
+textColor = "#112E36"
 font = "sans serif"

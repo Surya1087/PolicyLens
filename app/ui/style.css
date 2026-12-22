@@ -1,0 +1,55 @@
+:root { --ink:#112e36; --green:#08725f; --line:#d6e2df }
+[data-testid="stMainBlockContainer"] { max-width:1120px; padding:3.6rem 2.4rem 4rem }
+[data-testid="stHeader"] { background:transparent; height:2.6rem }
+[data-testid="stHeadingWithActionElements"] h1 {
+  font-size:1.52rem; font-weight:750; letter-spacing:-.055em; padding:.2rem 0;
+  display:flex; align-items:center; gap:.55rem; line-height:1.35
+}
+h1:before { content:""; display:inline-block; width:32px; height:32px; border-radius:10px;
+  background:radial-gradient(circle at 44% 44%, transparent 20%,#abf6d5 22% 30%, transparent 32%),
+  linear-gradient(45deg,transparent 43%,#abf6d5 45% 57%,transparent 59%) 77% 77% / 9px 9px no-repeat,#07574d }
+[data-testid="stMain"] h2 {font-size:1.4rem;letter-spacing:-.03em;padding:.2rem 0}
+[data-testid="stMain"] h3 {font-size:1.18rem;letter-spacing:-.025em;padding:.1rem 0}
+[data-testid="stMain"] h4 {font-size:1rem;padding:0}
+[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlock"][style*="border:"] {border-radius:16px}
+[data-testid="stVerticalBlockBorderWrapper"]:has(>div>[data-testid="stElementContainer"] h3),
+[data-testid="stVerticalBlock"][style*="border:"], [data-testid="stExpander"] details {
+  background:white; border-color:var(--line); border-radius:14px
+}
+[data-testid="stFileUploaderDropzone"] {border:1px dashed #89b8ad;background:#f2faf7; border-radius:12px}
+[data-testid="stButton"] button, [data-testid="stDownloadButton"] button {border-radius:10px; font-weight:600}
+[data-testid="stButton"] button p {font-size:.94rem;font-weight:600}
+[data-testid="stTabs"] [role="tablist"] {gap:1.5rem; border-bottom:1px solid var(--line)}
+[data-testid="stTabs"] [role="tab"] p {font-size:.98rem;font-weight:600}
+[data-testid="stTabs"] [role="tabpanel"] {padding-top:1.3rem}
+[data-testid="stText"] pre, [data-testid="stText"] {white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6}
+[data-testid="stMain"] [data-testid="stCaptionContainer"] p, [data-testid="stMain"] [data-testid="stCaptionContainer"] {opacity:1;color:#48645f;line-height:1.55}
+.pl-hero {background:#103b3c;color:white;border-radius:22px;position:relative;overflow:hidden;
+ padding:2.3rem 2.6rem;isolation:isolate}
+.pl-hero strong {display:block;font-size:clamp(2rem,3.4vw,3.15rem);line-height:1.09;
+ letter-spacing:-.05em;font-weight:680;max-width:68%;margin:.8rem 0}
+.pl-hero em {color:#aaf2ce;font-style:normal}
+.pl-hero p {color:#d4e9e3;max-width:60%;margin:0;font-size:1.04rem;line-height:1.5}
+.pl-hero:after {content:"";position:absolute;right:0;top:0;width:36%;height:100%;background:url("document.svg") center/contain no-repeat}
+.pl-eyebrow {font:700 .72rem/1.4 sans-serif;color:var(--green);letter-spacing:.12em;text-transform:uppercase}
+.pl-hero .pl-eyebrow {color:#aaf2ce}
+.pl-tag {display:inline-flex;align-items:center;gap:.45rem;background:#dff5ec;color:#07574d;
+ border-radius:30px;padding:.42rem .78rem;font-size:.85rem;font-weight:600}
+.pl-tag:before {content:"";width:7px;height:7px;border-radius:50%;background:#0c8469}
+.pl-meta {display:flex;align-items:center;gap:1.3rem;flex-wrap:wrap;color:#3b5957;font-size:.94rem}
+.pl-meta b {color:var(--ink)}
+.pl-doc {font-size:1.48rem;letter-spacing:-.025em;font-weight:670;overflow-wrap:anywhere;line-height:1.3;margin:.4rem 0 .75rem}
+.pl-source {border-left:3px solid #26a68a;padding:.18rem .75rem;font-size:.92rem;font-weight:600;color:#07574d;overflow-wrap:anywhere}
+.pl-match {white-space:pre-wrap;line-height:1.65;overflow-wrap:anywhere}
+.pl-match mark {background:#f9df8e;color:#132c35;border-radius:3px}
+@media(max-width:760px) {
+ [data-testid="stMainBlockContainer"] {padding:3.4rem 1rem 3rem}
+ .pl-hero {padding:1.5rem 1.2rem;border-radius:16px}
+ .pl-hero strong,.pl-hero p {max-width:100%}
+ .pl-hero:after {display:none}
+ .pl-hero p {font-size:.96rem}
+ .pl-meta {gap:.65rem;font-size:.84rem}
+ .pl-doc {font-size:1.16rem}
+ [data-testid="stTabs"] [role="tablist"] {gap:.8rem;overflow-x:auto}
+ [data-testid="stTabs"] [role="tab"] p {font-size:.88rem}
+}

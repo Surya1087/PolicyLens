@@ -75,7 +75,7 @@ Never include sensitive, confidential or personal information.
 1. Keep the primary Groq setup. Add GEMINI_API_KEY as a server environment
    variable, top-level Streamlit secret, or local .env entry. Restart the app.
    GEMINI_MODEL defaults to gemini-3.1-flash-lite. Never commit a key.
-2. Select a bundled brochure. In Privacy & AI access enable Groq and then
+2. Select a bundled brochure. In Privacy & AI enable Groq and then
    explicitly allow Gemini backup. For Q&A confirm that the current question
    is safe to share. Editing the question resets confirmation.
 3. Run an analysis. Only temporary Groq outages, rate limits and timeouts
@@ -106,13 +106,13 @@ The first indexing operation downloads the public `sentence-transformers/all-Min
 
 ### Suggested demonstration
 
-1. Select `OptimaLiteBrochure(6)-775316069816.pdf` in the sidebar and click **Index selected sample**.
+1. Select **Optima Lite · Health** on the home screen and click **Use selected brochure**. Use **Change policy** to switch documents.
 2. Read the privacy notice and consent before sending text to Groq.
-3. Generate an **Executive Summary**. Ask: “What is the room rent limit?”
-4. Run **Risk Analysis**; inspect the local phrase matches and the optional generated overview.
-5. In **Check Claim**, choose `health_cataract.pdf`. Optionally provide `2025-06-01` as the fictional policy start date from its test case, then click **Check Claim**.
+3. In **Overview**, choose **Find key passages** or **Generate summary**. In **Ask**, try “What is the room rent limit?”
+4. Open **Risks** and run **Scan for risks**; inspect the local phrase matches and the optional generated overview.
+5. In **Bill check**, choose `health_cataract.pdf`. Optionally provide `2025-06-01` as the fictional policy start date from its test case, then click **Check Claim**.
 6. Inspect extracted bill fields, the cited cataract waiting-period passage (physical page 11), and the unverified date interval. This is not a claim verdict.
-7. Verify the full page in **Source Pages**. Upload another policy in **Compare Policies** for a cited comparison.
+7. Search **Pages** for “cataract” to see highlighted matches. Add another document in **Compare** to review both policies side by side.
 
 The cataract bill says **phacoemulsification**, not cataract. Clinical query expansion and semantic retrieval bridge this terminology difference. All fixture-to-policy pairings are in `data/evaluation/claim_labels.json`.
 

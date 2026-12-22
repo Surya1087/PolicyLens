@@ -1,8 +1,11 @@
 """Run from the project root: streamlit run app/ui/streamlit_app.py."""
 from __future__ import annotations
 
+from base64 import b64encode
 import hashlib
 import json
+import re
+from html import escape
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -20,26 +23,96 @@ from rag.models import PolicyLensError
 from rag.rag_pipeline import RAGPipeline
 
 
-def apply_style() -> None:
-    """Small, static visual layer; document text is always rendered by Streamlit."""
-    st.markdown(
-        """
-        <style>
-        .pl-hero { padding: 1.25rem 1.5rem; border-radius: 18px;
-          background: linear-gradient(120deg,#173f5f 0%,#20639b 55%,#3caea3 100%);
-          color: white; margin-bottom: 1rem; }
-        .pl-hero h1 { color: white; margin: 0; font-size: 2.3rem; }
-        .pl-hero p { color: #e5f6f4; font-size: 1.08rem; margin: .35rem 0 0; }
-        .pl-card { min-height: 115px; padding: 1rem; border-radius: 14px;
-          border: 1px solid #dbe7f3; background: #fff; box-shadow: 0 2px 10px #173f5f12; }
-        .pl-card b { color: #173f5f; font-size: 1.05rem; }
-        .pl-step { color: #20639b; font-weight: 700; font-size: .85rem; letter-spacing: .04em; }
-        [data-testid="stTabs"] button { font-weight: 650; }
-        [data-testid="stSidebar"] { border-right: 1px solid #dbe7f3; }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+UI = Path(__file__).parent
+SAMPLES = {
+    "OptimaLite": "Optima Lite · Health", "OptimaSecure": "Optima Secure · Health",
+    "ICICI": "iProtect Smart Plus · Life", "griha": "Griha · Home",
+    "home-shield": "Home Shield · Home", "hdfc-ergo": "Explorer · Travel",
+    "travel": "Travel insurance", "long-term": "Two-wheeler · Motor",
+    "motor": "Private car · Motor", "solar": "Solar panel insurance",
+}
+
+
+def sample_name(path):
+    return next((label for prefix, label in SAMPLES.items() if path.name.startswith(prefix)), path.stem)
+
+
+def apply_style():
+    css = (UI / "style.css").read_text(encoding="utf-8")
+    artwork = b64encode((UI / "document.svg").read_bytes()).decode("ascii")
+    st.html("<style>" + css.replace("document.svg", "data:image/svg+xml;base64," + artwork) + "</style>")
+
+
+def policy_inputs(samples):
+    left, right = st.columns(2, gap="medium")
+    with left, st.container(border=True):
+        st.markdown("### Upload a policy")
+        st.caption("Select a text-based PDF up to 25 MB. Scans need OCR first.")
+        uploaded = st.file_uploader("Insurance policy PDF", type=["pdf"], label_visibility="collapsed",
+                                    key=f"policy_upload-{st.session_state.session_id}")
+        if st.button("Use uploaded policy", disabled=uploaded is None, use_container_width=True,
+                     type="primary", icon=":material/upload_file:"):
+            ingest(uploaded.getvalue(), uploaded.name, "policy")
+    with right, st.container(border=True):
+        st.markdown("### Try a sample policy")
+        st.caption("Explore a public brochure without uploading your own file.")
+        sample = st.selectbox("Reference brochure", samples, format_func=sample_name)
+        if st.button("Use selected brochure", disabled=sample is None, use_container_width=True,
+                     type="primary", icon=":material/arrow_forward:"):
+            ingest(sample, sample.name, "policy")
+
+
+def read_page(doc, key):
+    pages = {page.page: page.text for page in doc.pages}
+    search = st.text_input("Find on any page", placeholder="Search for a word or phrase", key=f"find-{key}")
+    phrase = search.strip()
+    pattern = re.compile(re.escape(phrase), re.IGNORECASE) if phrase else None
+    matches = [n for n, text in pages.items() if not pattern or pattern.search(text)]
+    if not matches:
+        st.info("No matching pages. Try a shorter phrase or clear the search.")
+        return
+    if pattern:
+        st.caption(f"Matching pages · {len(matches)} of {len(pages)}")
+    number = st.selectbox("Physical page", matches, key=f"page-{key}")
+    text = pages[number]
+    with st.container(border=True):
+        st.caption(f"PDF page {number} of {len(pages)}")
+        if pattern:
+            parts = re.split(f"({re.escape(phrase)})", text, flags=re.I)
+            markup = "".join(f"<mark>{escape(part)}</mark>" if i % 2 else escape(part)
+                             for i, part in enumerate(parts))
+            st.html(f'<div class="pl-match">{markup}</div>')
+        else:
+            st.text(text or "No extractable text on this page.")
+
+
+def source_list(sources):
+    for i, source in enumerate(sources):
+        with st.expander(f"Passage {i + 1} · PDF page {source['page']}", expanded=i == 0):
+            st.text(source["text"])
+            if source.get("section"):
+                st.text(source["section"])
+            st.text(source["source"])
+            st.code(source["id"], language=None, wrap_lines=True)
+
+
+def show_sources(sources, key):
+    if not sources:
+        st.info("No verified citations were produced. Do not infer that a term is absent.")
+        return
+    st.subheader(f"Source passages · {len(sources)}")
+    other = st.session_state.get("policy_b")
+    if key == "comparison" and other:
+        for col, label, doc in zip(st.columns(2), ("A", "B"), (st.session_state.policy, other)):
+            with col:
+                st.html(f'<div class="pl-source">Policy {label} · {escape(doc.filename)}</div>')
+                source_list([s for s in sources if s["policy_id"] == doc.policy_id])
+    else:
+        source_list(sources)
+
+
+def set_question(text):
+    st.session_state.question = text
 
 
 def pipeline() -> RAGPipeline:
@@ -71,7 +144,19 @@ def display_result(result: dict, key: str) -> None:
         st.caption("Reused from this session. No new request was sent.")
     with st.container(border=True):
         st.markdown("#### Retrieved passages" if result.get("mode") == "passages" else "#### Analysis")
-        st.text(result.get("answer", "No supported answer was returned."))
+        if result.get("facts"):
+            for fact in result["facts"]:
+                st.text("• " + fact["statement"])
+            if key == "risk" and "Local scan — " in result["answer"]:
+                st.text("Local scan — " + result["answer"].rsplit("Local scan — ", 1)[1])
+        elif key == "claim":
+            st.text(result.get("answer", "").split("\n\n")[0])
+            for finding in result.get("findings", []):
+                st.caption(f"{finding['topic'].replace('_', ' ').title()} · Page {finding['page']}")
+                st.text(finding["citation"]["quote"])
+            st.caption(result.get("disclaimer", "Only the insurer can assess this claim."))
+        else:
+            st.text(result.get("answer", "No supported answer was returned."))
     if result.get("evidence_status") == "insufficient":
         st.info("Insufficient evidence. Check the original pages before drawing a conclusion.")
     if result.get("facts"):
@@ -93,13 +178,7 @@ def display_result(result: dict, key: str) -> None:
             with st.expander("Confirmed ambiguous wording and explanations"):
                 for finding in result["findings"]:
                     st.text(f"{finding.get('excerpt', '')}\n{finding.get('why', '')}")
-    with st.expander(f"📚 Source excerpts ({len(result.get('sources', []))})", expanded=True):
-        if not result.get("sources"):
-            st.info("No verified citations were produced. Do not infer that a term is absent.")
-        for source in result.get("sources", []):
-            st.caption(f"{source.get('label', '')} {source['source']} · Physical PDF page {source['page']} · {source['section']}")
-            st.code(source["id"], language=None)
-            st.text(source["text"])
+    show_sources(result.get("sources", []), key)
     st.download_button(
         "Download this analysis (JSON)", json.dumps(result, indent=2, ensure_ascii=False),
         file_name=f"policylens-{key}.json", mime="application/json", key=f"download-{key}",
@@ -161,7 +240,10 @@ def ingest(source, filename: str, slot: str) -> None:
         st.session_state.analysis_cache = {}
         st.session_state[slot] = document
         st.session_state.results = {}
-        st.success(f"Indexed {document.filename}: {len(document.pages)} pages, {len(document.chunks)} passages.")
+        if slot == "policy":
+            st.session_state.pop("question", None)
+            st.session_state.pop("demo_question", None)
+            st.rerun()
     except PolicyLensError as exc:
         st.error(str(exc))
     except Exception:
@@ -174,23 +256,15 @@ def main() -> None:
     st.session_state.setdefault("results", {})
     st.session_state.setdefault("analysis_cache", {})
     apply_style()
-    st.title("PolicyLens")
-    st.markdown('<div class="pl-hero"><p>Insurance, explained clearly — अपनी policy को आसानी से समझें</p></div>', unsafe_allow_html=True)
-    st.caption("A calm, private place to understand policy wording, check facts, and prepare questions.")
-    st.warning("PolicyLens does not approve, reject, or determine coverage for a claim. Brochures may omit binding terms; use your complete policy schedule and wording.")
     settings = get_settings()
-    with st.sidebar:
-        st.header("👋 Start here")
-        st.caption("Choose a digital PDF. Text is indexed on the machine running this app.")
-        uploaded = st.file_uploader("Insurance policy PDF", type=["pdf"], key=f"policy_upload-{st.session_state.session_id}")
-        if st.button("Use uploaded policy", disabled=uploaded is None, use_container_width=True, type="primary"):
-            ingest(uploaded.getvalue(), uploaded.name, "policy")
-        samples = sorted((ROOT / "data" / "insurance").glob("*.pdf"))
-        sample = st.selectbox("Or try a reference brochure", samples, format_func=lambda p: p.name, help="Reference brochures are for learning only and may not reflect your cover.")
-        if st.button("Use selected brochure", disabled=sample is None, use_container_width=True):
-            ingest(sample, sample.name, "policy")
-        st.caption("Digital text PDFs only · 25 MB maximum · Scanned images are not supported.")
-        with st.expander("Privacy & AI access"):
+    samples = sorted((p for p in (ROOT / "data/insurance").glob("*.pdf")
+                      if not p.name.startswith("LIC_Jeevan")), key=lambda p: (not p.name.startswith("OptimaLite"), p.name))
+    policy = st.session_state.get("policy")
+    brand, controls = st.columns([3, 1])
+    with brand:
+        st.title("PolicyLens")
+    with controls:
+        with st.popover("Privacy & AI", icon=":material/tune:", use_container_width=True):
             st.caption(f"AI access details (advanced) · Model: {settings.groq_model}")
             if settings.groq_api_key:
                 st.success("Groq API key is configured (not yet verified).")
@@ -209,28 +283,13 @@ def main() -> None:
                 st.session_state.clear()
                 st.rerun()
             st.caption("This clears the screen, not disk. To erase local indexes, stop the app and delete .local_data/. Upload originals are not saved by the UI.")
-    policy = st.session_state.get("policy")
     if policy is None:
-        st.info("Start by uploading a digital PDF or choosing a sample brochure in the left panel. Nothing else is needed to begin.")
-        st.markdown("## Three easy steps")
-        one, two, three = st.columns(3)
-        with one:
-            st.markdown('<div class="pl-card"><div class="pl-step">STEP 1</div><b>Bring your policy</b><br>Upload a PDF or try a sample brochure.</div>', unsafe_allow_html=True)
-        with two:
-            st.markdown('<div class="pl-card"><div class="pl-step">STEP 2</div><b>Choose what you need</b><br>Ask a question, get a summary, or check a claim.</div>', unsafe_allow_html=True)
-        with three:
-            st.markdown('<div class="pl-card"><div class="pl-step">STEP 3</div><b>See the evidence</b><br>Read the matching policy pages before you decide.</div>', unsafe_allow_html=True)
+        st.html((UI / "welcome.html").read_text(encoding="utf-8"))
+        policy_inputs(samples)
+        st.caption("Policy text is indexed on the app host. Use a sample for private demonstrations. PolicyLens cannot decide claims.")
         return
     for warning in policy.warnings:
         st.warning(warning)
-    st.markdown("## Step 2 · Choose what you need")
-    st.caption("You can come back and try another option whenever you like.")
-    with st.container(border=True):
-        st.markdown(f"**Active policy** · `{policy.filename}`")
-        left, middle, right = st.columns(3)
-        left.metric("Pages", len(policy.pages))
-        middle.metric("Passages ready", len(policy.chunks))
-        right.metric("Privacy", "Session index")
     enabled = bool(settings.groq_api_key and consent)
     backup_enabled = bool(enabled and settings.gemini_api_key and backup_consent)
     if (st.session_state.get("generation_enabled", enabled) != enabled
@@ -244,17 +303,31 @@ def main() -> None:
             st.caption("Gemini backup enabled for demo inputs only. Each provider gets at most one attempt.")
         else:
             st.caption("Uploaded policy · Gemini backup disabled. Groq can still generate explanations.")
-    if not enabled:
-        st.info("Passage mode · Search and inspect sources without sending requests to Groq.")
-    tabs = st.tabs(["🧾 Quick summary", "💬 Ask a question", "🔎 Find things to review", "🏥 Check a bill", "⚖️ Compare policies", "📄 Read source pages"])
+    mode = "AI explanations" if enabled else "Passage search"
+    title = sample_name(Path(policy.filename)) if st.session_state.get("policy_demo") else policy.filename
+    with st.container(border=True):
+        st.html(f'<div class="pl-eyebrow">Active policy</div><div class="pl-doc">{escape(title)}</div>'
+                f'<div class="pl-meta"><span class="pl-tag">{mode}</span>'
+                f'<span><b>{len(policy.pages)}</b> pages</span><span><b>{len(policy.chunks)}</b> passages</span></div>')
+    with st.expander("Change policy", icon=":material/swap_horiz:"):
+        policy_inputs(samples)
+    st.caption("Check the original wording and your policy schedule. PolicyLens cannot approve or reject claims.")
+    tabs = st.tabs(["Overview", "Ask", "Risks", "Bill check", "Compare", "Pages"])
     with tabs[0]:
-        action_intro("Executive summary", "Get the key benefits, limits, and next steps in a quick overview.", "This is a scoped summary, not an exhaustive contract review.")
+        action_intro("Executive summary" if enabled else "Explore key passages",
+                     "Review benefits, exclusions, limits and claim procedures. Some clauses may be omitted.")
+        if not enabled:
+            st.caption("Passage search uses the document index without sending questions to an AI provider.")
         if st.button("Generate summary" if enabled else "Find key passages", type="primary"):
             analyze("Executive Summary", "summary", policy_id=policy.policy_id)
         if "summary" in st.session_state.results:
             display_result(st.session_state.results["summary"], "summary")
     with tabs[1]:
         action_intro("Ask a question", "Ask about benefits, exclusions, numbers, or what to do next.")
+        prompts = {"Waiting periods": "Which waiting periods apply?", "Exclusions": "What exclusions are listed?",
+                   "Claim documents": "What documents do I need to submit a claim?"}
+        for col, (label, text) in zip(st.columns(3), prompts.items()):
+            col.button(label, on_click=set_question, args=(text,), use_container_width=True)
         question = st.text_area("Your question", placeholder="For example: Is there a waiting period for hospital treatment?", max_chars=2000, key="question")
         if question != st.session_state.get("last_question"):
             st.session_state.results.pop("question", None)
@@ -283,7 +356,10 @@ def main() -> None:
         demo_bills = sorted((ROOT / "data" / "synthetic_bills").glob("*.pdf"))
         demo_bill = st.selectbox("Or choose a synthetic demonstration bill", [None, *demo_bills], format_func=lambda p: "Use my upload" if p is None else p.name)
         if demo_bill is not None:
-            st.caption("Choose the matching sample policy listed in data/evaluation/claim_labels.json. All sample patients are fictional.")
+            labels = json.loads((ROOT / "data/evaluation/claim_labels.json").read_text())
+            paired = next((case["policy_file"] for case in labels if case["bill_file"] == demo_bill.name), None)
+            if paired:
+                st.caption("Fictional bill · Matching sample — " + sample_name(Path(paired)))
         has_start = st.checkbox("I know the policy start date (optional, user-supplied)")
         start = st.date_input("Policy start date", value=None, disabled=not has_start)
         start_iso = start.isoformat() if has_start and start else None
@@ -305,7 +381,7 @@ def main() -> None:
         action_intro("Compare policies", "Place two indexed policies side by side to explore differences.")
         second = st.file_uploader("Second insurance policy PDF", type=["pdf"], key=f"second_policy-{st.session_state.session_id}")
         second_sample = st.selectbox("Or select a second reference brochure", [None, *samples],
-                                     format_func=lambda p: "Use my upload" if p is None else p.name)
+                                     format_func=lambda p: "Use my upload" if p is None else sample_name(p))
         if st.button("Add comparison policy", disabled=second is None and second_sample is None):
             if second_sample is not None:
                 ingest(second_sample, second_sample.name, "policy_b")
@@ -313,17 +389,22 @@ def main() -> None:
                 ingest(second.getvalue(), second.name, "policy_b")
         policy_b = st.session_state.get("policy_b")
         if policy_b:
-            st.caption(f"Comparison document: {policy_b.filename}")
-        if st.button("Compare policies" if enabled else "Find passages in both", disabled=policy_b is None, type="primary"):
+            st.text("Policy B · " + policy_b.filename)
+            if policy_b.policy_id == policy.policy_id:
+                st.warning("Choose a different second policy before comparing.")
+        if st.button("Compare policies" if enabled else "Find passages in both", disabled=policy_b is None or policy_b.policy_id == policy.policy_id, type="primary"):
             analyze("Compare Policies", "comparison", policy_id=policy.policy_id, policy_id_b=policy_b.policy_id)
         if "comparison" in st.session_state.results:
             display_result(st.session_state.results["comparison"], "comparison")
     with tabs[5]:
         action_intro("Source pages", "Read the extracted text behind every answer, starting with the physical PDF page.")
         st.caption("Physical PDF pages, starting at 1. Printed page labels can differ. Section headings are best-effort; the page and original excerpt are authoritative.")
-        page_number = st.selectbox("Physical page", [page.page for page in policy.pages])
-        page = next(page for page in policy.pages if page.page == page_number)
-        st.text(page.text or "No extractable text on this page. OCR is not supported.")
+        doc = policy
+        if policy_b and policy_b.policy_id != policy.policy_id:
+            side = st.radio("Read policy", ["A", "B"], horizontal=True)
+            doc = policy if side == "A" else policy_b
+        st.text(doc.filename)
+        read_page(doc, doc.policy_id)
 
 
 if __name__ == "__main__":
