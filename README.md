@@ -47,7 +47,7 @@ In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` 
 
 ### Try passage mode first
 
-Skip Groq setup and open the app using the command below. Index Optima Lite and search for cataract surgery. Try the synthetic cataract bill. Local reading recognises selected schedule fields and clause patterns. Ask shows only matching details or reports when it cannot verify an answer. Expand the quotation to check it or open Pages to read the full text. The optional JSON download retains raw retrieval records. Verify the complete clause before relying on it.
+Skip Groq setup and open the app using the command below. Index Optima Lite and search for cataract surgery. Try the synthetic cataract bill. Local reading recognises selected schedule fields and clause patterns. Ask shows only matching details or reports when it cannot verify an answer. Expand the quotation to check it or open Pages to read the full text. Download a formatted HTML report with page references and open it in a browser to print or save as PDF. Verify the complete clause before relying on it.
 
 The interactive app uses local MiniLM + BM25 hybrid retrieval and rule-based parsing on the machine running Streamlit. For bills, use one labelled line per field, for example:
 
@@ -106,6 +106,10 @@ python -m streamlit run app/ui/streamlit_app.py
 
 The first indexing operation downloads the public `sentence-transformers/all-MiniLM-L6-v2` weights. Subsequent embeddings run locally using the model cache. Allow a few GB for the environment and model cache. There is no cloud vector store or paid model fallback.
 
+### Read by page
+
+Open Pages, choose a physical page number, or narrow the page list with a literal search. The reader formats fields and paragraphs locally, with the original extracted text available underneath. Automatic layout can misread tables. Check the original PDF for authoritative values. With Groq enabled, the Explain button sends excerpts from only the selected page. Browsing does not trigger generation. Page explanations use the existing evidence checks and stay in a bounded session cache.
+
 ### Suggested demonstration
 
 1. Select **Optima Lite · Health** on the home screen and click **Use selected brochure**. Use **Change policy** to switch documents.
@@ -136,8 +140,7 @@ conditions. Comparisons should name Policy A and Policy B before their amounts.
 Claim Check requires a matching phrase for the selected clause topic and keeps
 the status unassessed. These checks add no external calls or model downloads.
 
-Accepted facts include their original quotation and source ID in the JSON
-download. A partial result means some statements were withheld. Insufficient
+Expand the original wording to check quotations. The readable download excludes internal IDs and raw retrieval lists. A partial result means some statements were withheld. Insufficient
 evidence means no supported statement survived. Neither status establishes
 coverage or exclusion. Passage mode shows search matches without generation.
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from dataclasses import asdict
 import hashlib
 import json
 import re
@@ -18,6 +17,7 @@ if str(ROOT) not in sys.path:
 import streamlit as st
 
 from app.ui.uploads import upload
+from app.ui.reading import explain_page, formatted_page, report_html
 from app.agents.reader import details, focused, overview, related, review
 from app.agents.interactive import analyze_request
 from config.settings import get_settings
@@ -81,13 +81,59 @@ def read_page(doc, key):
     text = pages[number]
     with st.container(border=True):
         st.caption(f"PDF page {number} of {len(pages)}")
-        if pattern:
-            parts = re.split(f"({re.escape(phrase)})", text, flags=re.I)
-            markup = "".join(f"<mark>{escape(part)}</mark>" if i % 2 else escape(part)
-                             for i, part in enumerate(parts))
-            st.html(f'<div class="pl-match">{markup}</div>')
-        else:
-            st.text(text or "No extractable text on this page.")
+        if not text.strip():
+            st.info("No readable text on this page. A scanned page may need OCR.")
+            return
+        page = next(p for p in doc.pages if p.page == number)
+        points = list(details([page]))
+        tips = overview(points, [page])
+        if tips:
+            st.markdown("#### Key details" if points else "#### What to look for")
+            cards = "".join(f"<div><b>{escape(d.topic)}</b>{escape(d.answer)}</div>" for d in tips)
+            st.html(f'<div class="pl-tips">{cards}</div>')
+        if st.session_state.generation_enabled:
+            page_explanation(doc, number)
+        st.markdown("#### Formatted text")
+        st.html(formatted_page(text, phrase))
+        with st.expander("Original extracted text", expanded=bool(phrase)):
+            if pattern:
+                parts = re.split(f"({re.escape(phrase)})", text, flags=re.I)
+                markup = "".join(f"<mark>{escape(part)}</mark>" if i % 2 else escape(part)
+                                 for i, part in enumerate(parts))
+                st.html(f'<div class="pl-match">{markup}</div>')
+            else:
+                st.text(text)
+
+
+def page_explanation(doc, number):
+    cache = st.session_state.results.setdefault("page_notes", {})
+    identity = (doc.policy_id, number)
+    if identity not in cache:
+        st.caption("Explain sends text from this page to Groq. Skip it if the page contains private details.")
+        if st.button(f"Explain page {number}", key=f"explain-{doc.policy_id}-{number}"):
+            try:
+                with st.spinner("Checking the explanation against this page…"):
+                    result = explain_page(doc, number, GroqClient(max_retries=0))
+            except PolicyLensError:
+                st.caption("No explanation available right now. You can still read the page below.")
+                return
+            if not result["facts"]:
+                st.caption("I couldn't verify an explanation from this page.")
+                return
+            if len(cache) >= 12:
+                cache.pop(next(iter(cache)))
+            cache[identity] = result
+    if identity in cache:
+        result = cache[identity]
+        st.markdown("#### In plain language")
+        for fact in result["facts"]:
+            st.text("• " + fact["statement"])
+        if result["limited"] or result.get("warnings"):
+            st.caption("This explanation covers only part of the page.")
+        with st.expander("Check the page quotations"):
+            for fact in result["facts"]:
+                for citation in fact["citations"]:
+                    st.text(citation["quote"])
 
 
 def set_question(text):
@@ -163,7 +209,7 @@ def local_view(result, key):
             for label, rows in (("A", items), ("B", other)):
                 for d in rows:
                     st.text(f"{label} · Page {d.page} — {d.quote}")
-        return items + other
+        return [("Policy A · ", d) for d in items] + [("Policy B · ", d) for d in other]
     if key == "summary":
         rows = overview(items, policy.pages)
         if rows and not items:
@@ -177,29 +223,50 @@ def local_view(result, key):
                  if key == "claim" else st.session_state.question)
         rows = focused(query, items) or related(query, sources)
         render_details(rows)
-    return rows
+    return [("", d) for d in rows]
 
 
 def display_result(result: dict, key: str) -> None:
-    for warning in result.get("warnings", []) + result.get("bill_warnings", []):
-        st.warning(warning)
+    sections = []
+    warnings = result.get("warnings", [])
+    notes = list(result.get("bill_warnings", []))
+    if warnings:
+        if any("AI explanation unavailable" in w for w in warnings):
+            notes.append("AI was unavailable. Showing local reading results.")
+        else:
+            notes.append("Some details were left out because they couldn't be verified against the policy.")
+    note = " ".join(dict.fromkeys(notes))
     active = st.session_state.policy
     if st.session_state.get("policy_demo"):
         st.caption("Sample brochure · " + sample_name(Path(active.filename)))
     else:
         st.text("Based on " + active.filename)
-    export = result
+    if key == "question":
+        sections.append(("Your question", st.session_state.question))
     with st.container(border=True):
         if key == "claim":
             procedure = result["bill_fields"]["procedure_or_diagnosis"]["value"]
             st.text(f"Bill lists {procedure}.")
+            sections.append(("Bill", str(procedure)))
             days = result.get("policy_date_context", {}).get("elapsed_days")
             if days is not None:
-                st.text(f"Treatment was {abs(days)} days {'after' if days >= 0 else 'before'} the start date you entered.")
+                interval = f"Treatment was {abs(days)} days {'after' if days >= 0 else 'before'} the start date you entered."
+                st.text(interval)
+                sections.append(("Timing", interval))
         if result.get("facts"):
             sources = {s["id"]: s for s in result["sources"]}
             for fact in result["facts"]:
+                refs = []
+                for citation in fact["citations"]:
+                    source = sources[citation["id"]]
+                    prefix = ""
+                    if key == "comparison":
+                        prefix = "Policy A · " if source["policy_id"] == active.policy_id else "Policy B · "
+                    refs.append(f"{prefix}Page {source['page']}")
+                label = " / ".join(dict.fromkeys(refs))
                 st.text(fact["statement"])
+                st.caption(label)
+                sections.append((label, fact["statement"]))
             with st.expander("Check the original wording"):
                 for fact in result["facts"]:
                     for citation in fact["citations"]:
@@ -209,9 +276,10 @@ def display_result(result: dict, key: str) -> None:
             for finding in result["findings"]:
                 st.caption(f"{finding['topic'].replace('_', ' ').title()} · Page {finding['page']}")
                 st.text(finding["citation"]["quote"])
+                sections.append((f"Page {finding['page']}", finding["citation"]["quote"]))
         else:
             rows = local_view(result, key)
-            export = {**result, "reading_aids": [asdict(d) for d in rows]}
+            sections.extend((f"{prefix}{d.topic} · Page {d.page}", d.answer) for prefix, d in rows)
         if key == "claim":
             st.caption("Only your insurer can confirm if this bill is payable.")
     if "bill_fields" in result:
@@ -222,16 +290,18 @@ def display_result(result: dict, key: str) -> None:
                 for name, field in result["bill_fields"].items()
             ]
             st.dataframe(rows, use_container_width=True, hide_index=True)
-    with st.expander("Technical details and download"):
-        if result.get("provider"):
-            st.caption("Generation provider — " + result["provider"])
-        if result.get("cached"):
-            st.caption("Reused from this session.")
-        st.download_button(
-            "Download analysis and sources (JSON)", json.dumps(export, indent=2, ensure_ascii=False),
-            file_name=f"policylens-{key}.json", mime="application/json", key=f"download-{key}",
-        )
-        st.caption("Downloads may contain medical information. Keep them private.")
+    if note:
+        st.caption(note)
+    if sections and (key != "question" or len(sections) > 1):
+        title = {"summary": "Policy overview", "question": "Your answer", "risk": "Risks to review",
+                 "comparison": "Policy comparison", "claim": "Bill review"}[key]
+        if key == "comparison":
+            sections[:0] = [("Policy A", active.filename), ("Policy B", st.session_state.policy_b.filename)]
+        else:
+            sections.insert(0, ("Policy", active.filename))
+        st.download_button("Download readable report", report_html(title, sections, note),
+                           file_name=f"PolicyLens-{key}.html", mime="text/html", key=f"download-{key}",
+                           help="Open in your browser to print or save as PDF. Keep personal reports private.")
 
 
 def action_intro(title: str, description: str, note: str | None = None) -> None:
@@ -512,8 +582,8 @@ def main(*, hosted=False) -> None:
         if "comparison" in st.session_state.results:
             display_result(st.session_state.results["comparison"], "comparison")
     with tabs[5]:
-        action_intro("Source pages", "Read the extracted text behind every answer, starting with the physical PDF page.")
-        st.caption("Physical PDF pages, starting at 1. Printed page labels can differ. Section headings are best-effort; the page and original excerpt are authoritative.")
+        action_intro("Read by page", "Choose a PDF page or search for a word. Printed page numbers may differ.")
+        st.caption("Formatting is automatic. Check the original PDF for table layout and values.")
         doc = policy
         if policy_b and policy_b.policy_id != policy.policy_id:
             side = st.radio("Read policy", ["A", "B"], horizontal=True)

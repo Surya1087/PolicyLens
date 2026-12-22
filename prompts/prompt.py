@@ -18,7 +18,7 @@ SUMMARY_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nCreate a scoped executive overview. Do not call it exhaustive and do not infer omitted terms.
 Cover only facts supported by the provided multi-facet excerpts.
 """
-SUMMARY_TASK = "Write a concise, scoped executive overview grouped by topic."
+SUMMARY_TASK = "Write up to six plain-language points, one per item. Start with the policy purpose, coverage amount, costs, dates and limits when present. Include important exceptions. Skip staff identifiers, addresses, tax boilerplate and administrative details. Quote each amount exactly with its label and unit."
 
 RISK_BASELINE_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nIdentify supported gaps, exclusions, waiting periods, deductibles, cost limits, duties, and
