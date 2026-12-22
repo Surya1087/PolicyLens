@@ -115,12 +115,23 @@ def set_question(text):
     st.session_state.question = text
 
 
+@st.cache_resource(show_spinner=False)
+def shared_encoder():
+    from rag.hosted import MiniLM
+    return MiniLM()
+
+
 def pipeline() -> RAGPipeline:
     if "pipeline" not in st.session_state:
-        settings = get_settings()
-        st.session_state.pipeline = RAGPipeline(
-            persist_directory=settings.data_dir / "sessions" / st.session_state.session_id
-        )
+        if st.session_state.hosted:
+            from rag.hosted import SessionStore
+            encoder = shared_encoder()
+            st.session_state.pipeline = RAGPipeline(embeddings=encoder, vector_store=SessionStore(encoder))
+        else:
+            settings = get_settings()
+            st.session_state.pipeline = RAGPipeline(
+                persist_directory=settings.data_dir / "sessions" / st.session_state.session_id
+            )
     return st.session_state.pipeline
 
 
@@ -239,6 +250,8 @@ def ingest(source, filename: str, slot: str) -> None:
         )
         st.session_state.analysis_cache = {}
         st.session_state[slot] = document
+        if st.session_state.hosted:
+            pipeline().retain_policies({document.policy_id, st.session_state.policy.policy_id})
         st.session_state.results = {}
         if slot == "policy":
             st.session_state.pop("question", None)
@@ -250,8 +263,9 @@ def ingest(source, filename: str, slot: str) -> None:
         st.error("Indexing failed. Check disk space and install the pinned dependencies. The previous active policy is unchanged.")
 
 
-def main() -> None:
+def main(*, hosted=False) -> None:
     st.set_page_config(page_title="PolicyLens | Insurance, explained", page_icon="📘", layout="wide")
+    st.session_state.hosted = hosted
     st.session_state.setdefault("session_id", uuid4().hex)
     st.session_state.setdefault("results", {})
     st.session_state.setdefault("analysis_cache", {})
@@ -282,7 +296,10 @@ def main() -> None:
             if st.button("Clear on-screen session", use_container_width=True):
                 st.session_state.clear()
                 st.rerun()
-            st.caption("This clears the screen, not disk. To erase local indexes, stop the app and delete .local_data/. Upload originals are not saved by the UI.")
+            if hosted:
+                st.caption("Policy indexes live in this server session. Clearing it releases the active documents and results.")
+            else:
+                st.caption("This clears the screen, not disk. To erase local indexes, stop the app and delete .local_data/. Upload originals are not saved by the UI.")
     if policy is None:
         st.html((UI / "welcome.html").read_text(encoding="utf-8"))
         policy_inputs(samples)

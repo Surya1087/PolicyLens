@@ -11,6 +11,7 @@ from config.constants import CLINICAL_SYNONYM_GROUPS
 from config.settings import Settings, get_settings
 
 from .embeddings import Embeddings, SentenceTransformerEmbeddings
+from .hosted import SessionStore
 from .hybrid import BM25, fuse
 from .ingest import build_policy_document
 from .models import Chunk, PolicyDocument, PolicyLensError
@@ -52,7 +53,7 @@ class RAGPipeline:
         *,
         embeddings: Embeddings | None = None,
         settings: Settings | None = None,
-        vector_store: ChromaVectorStore | None = None,
+        vector_store: ChromaVectorStore | SessionStore | None = None,
     ) -> None:
         self._indexes: OrderedDict[str, BM25] = OrderedDict()
         self.settings = settings or get_settings()
@@ -104,6 +105,12 @@ class RAGPipeline:
         self._indexes.move_to_end(policy_id)
         lexical = index.search(expanded, depth)
         return lexical if mode == "bm25" else fuse(dense, lexical, k)
+
+    def retain_policies(self, ids: set[str]) -> None:
+        if isinstance(self.vector_store, SessionStore):
+            self.vector_store.retain(ids)
+            for key in set(self._indexes) - ids:
+                del self._indexes[key]
 
     def get_policy(self, policy_id: str) -> PolicyDocument:
         return self.vector_store.get_policy(policy_id)

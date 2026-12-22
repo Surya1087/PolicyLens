@@ -5,6 +5,8 @@ Final-year B.E. Computer Science project · local-first Python/Streamlit applica
 
 PolicyLens explains uploaded insurance documents with page-cited evidence. Its claim cross-checker pairs a **digital medical bill** with relevant policy passages without approving, rejecting, or determining coverage for a claim.
 
+For private hosting, use the [Community Cloud entry point](cloud/README.md). It starts locked, uses CPU MiniLM and keeps indexes in session memory.
+
 ## Local build status
 
 The source, UI, 11 reference insurance PDFs, 12 synthetic medical bills, test suite, and evaluation runners are included. See `docs/validation.md` for checks actually performed.
@@ -53,7 +55,7 @@ The interactive app uses local MiniLM + BM25 hybrid retrieval and rule-based par
     Service date: 2026-05-20
     Amount: INR 48000.00
 
-Repeated procedure lines require manual review. Scanned, itemized and unlabelled layouts may fail. Use synthetic examples. Clearing the session clears the answer cache but leaves the policy index on disk.
+Repeated procedure lines require manual review. Scanned, itemized and unlabelled layouts may fail. Use synthetic examples. In the local version, clearing the session clears the answer cache but leaves the policy index on disk.
 
 ### Optional Groq setup
 
@@ -214,7 +216,7 @@ This is a small, development-time labelled suite, not an independent clinical va
 ## Privacy, safety and limitations
 
 - **Local-first is not fully offline:** the UI can send selected policy passages, questions, the extracted procedure or diagnosis and elapsed days to Groq with consent. The separate CLI full-claim benchmark sends the synthetic bill text for model extraction. Its results do not measure the interactive parser. Do not use real health identifiers for demonstrations. Review Groq's data policies before sharing sensitive documents.
-- The UI keeps uploaded original bytes in session memory, but extracted policy text and embeddings persist in `.local_data/sessions/`. CLI evaluation uses `.local_data/chroma/`. These files are **not encrypted**. “Clear on-screen session” does not erase disk files. Stop Streamlit and delete `.local_data/` when you want to erase local indexes; delete any exported JSON reports separately.
+- The local UI keeps uploaded original bytes in session memory, but extracted policy text and embeddings persist in `.local_data/sessions/`. CLI evaluation uses `.local_data/chroma/`. These files are **not encrypted**. “Clear on-screen session” does not erase disk files. Stop Streamlit and delete `.local_data/` when you want to erase local indexes; delete any exported JSON reports separately.
 - API keys load only from environment/local `.env`. No key is written into output or logged. Streamlit usage telemetry, Chroma analytics, RAGAS tracking and LangSmith tracing are disabled by this application.
 - Physical page numbers are exact; headings are best-effort extracted strings, not invented section numbers. Source-page text is available for inspection. PDF table extraction can scramble layout, so always verify numeric context in the original PDF.
 - Only digital/text PDFs are supported. Entirely scanned documents are rejected; textless pages in a mixed document produce warnings. Text extraction cannot reliably detect every partly scanned page. OCR is intentionally absent.
@@ -244,4 +246,4 @@ For the build environment's fully resolved versions, install `requirements-lock.
 
 PolicyLens independently rebuilds its insurance-agent/RAG structure, preserving page provenance and policy isolation and replacing static evaluation answers with real pipeline capture. No finance agent or finance dataset is included. Reference PDF URLs and SHA-256 hashes are in `data/README.md`; third-party brochures remain the property of their issuers. Confirm redistribution permissions before a future public repository release.
 
-**Next milestone:** confirm this local flow works with your key and documents. Only after your confirmation should Git ignore rules, final secret checks and GitHub preparation be performed. There is no deployment or Git automation in this build.
+See the [private deployment guide](cloud/README.md) for the separate hosted runtime.
