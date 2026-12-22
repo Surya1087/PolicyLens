@@ -38,7 +38,7 @@ RISK_SYSTEM = UNTRUSTED_DATA_RULES + """
 \nReview each supplied candidate phrase. Confirm only if its excerpt supports a notable limitation,
 ambiguity, duty, exclusion, waiting period, cap, or discretionary term. Explain why without advice.
 """
-RISK_BASELINE_TASK = "Summarize cited gaps, exclusions, waiting periods, deductibles, cost limits, and other limitations. Do not infer missing terms."
+RISK_BASELINE_TASK = "Explain each distinct restriction in everyday language. State what triggers it, the practical consequence and any stated exception or deadline. Include waiting periods, payment conditions, exclusions and claim duties when supported. Never answer with a page pointer alone. Do not infer missing terms."
 AMBIGUITY_TASK = "Assess every candidate_id once. Confirmed items require the matched exact excerpt, a short reason, and a citation to that candidate's chunk."
 
 COMPARISON_SYSTEM = UNTRUSTED_DATA_RULES + """

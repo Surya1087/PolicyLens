@@ -54,13 +54,28 @@ TOPICS = {
     "Basic cover": r"sum insured|basic cover|coverage amount|my coverage|total coverage|how much (?:is my |am i )?cover|insurance amount",
     "Waiting period": r"waiting period|wait\b|pre[- ]existing|how long (?:do i )?have to wait",
 }
+# A phrase locates wording for review. It does not prove a restriction applies.
 RISKS = [
-    (r"co[- ]?payment", "Ask what share of each eligible bill you must pay."),
-    (r"sub[- ]limit", "Check if a smaller limit applies to a specific treatment."),
-    (r"reasonable and customary|usual and customary", "Ask how the insurer decides which charges are reasonable."),
-    (r"medically necessary", "Ask what medical evidence the insurer requires."),
-    (r"discretion", "Ask who makes the decision and what criteria they use."),
-    (r"subject to", "Check which conditions must be met first."),
+    ("Premium payment", r"dishonou?r(?:ed)?|dishonou?r of (?:the )?cheque|cheque.{0,60}returned unpaid",
+     "If a premium payment fails, cover may be affected. Confirm that the insurer received the payment and that the policy is active."),
+    ("Claim deadlines", r"(?:notif[yi]|intimat|submit|inform|report).{0,90}within \d+ (?:working )?(?:hours?|days?)",
+     "A deadline can affect how a claim is handled. Confirm when the clock starts and keep proof of when you sent the notice or documents."),
+    ("Your share of costs", r"co[- ]?pay(?:ment)?s?",
+     "A co-payment means you pay part of an eligible bill. Look for the percentage and any exceptions for your hospital or treatment."),
+    ("Treatment limits", r"sub[- ]?limits?",
+     "A treatment can have a smaller limit than the overall cover. Compare the hospital estimate with the limit for that treatment."),
+    ("Exclusions", r"not (?:be )?covered|excluded from cover|permanent exclusions?|shall not be liable",
+     "An exclusion can put a particular expense outside the policy. Check the exact situation described and any exceptions before relying on cover."),
+    ("Waiting periods", r"waiting periods?",
+     "Some treatments have a separate start date. Confirm which waiting period applies and whether previous continuous cover counts."),
+    ("Hospital charges", r"(?:reasonable|usual) and customary",
+     "The insurer may compare the bill with typical local charges. Ask which rates it uses and how you can document a higher charge."),
+    ("Medical evidence", r"medically necessary|medical necessity",
+     "The insurer may need a medical reason for treatment. Ask what records or doctor’s notes are needed."),
+    ("Insurer discretion", r"discretion",
+     "This wording leaves a decision to someone. Ask who decides, what criteria they use and whether you can request a review."),
+    ("Conditions", r"subject to",
+     "The words after this phrase explain what else must be checked. Ask whether the listed conditions apply to your plan."),
 ]
 
 
@@ -146,15 +161,32 @@ def related(query, sources):
     return [max(candidates, key=lambda c: c[0])[1]] if candidates else []
 
 
-def review(items, sources):
-    found = [d for d in items if d.topic in {"Room rent", "Waiting period", "Deductible"} and "₹0." not in d.answer]
-    for pattern, advice in RISKS:
-        for source in sources:
-            match = re.search(pattern, source["text"], re.I)
-            if match:
-                found.append(Detail(match[0].capitalize(), advice, source["page"], match[0]))
-                break
-    return found[:5]
+def review(items, pages):
+    """Keep precise terms separate from prompts for the reader, even without AI."""
+    terms = [d for d in items if d.topic in {"Room rent", "Waiting period", "Deductible"}
+             and not re.search(r"₹0+(?:\.0+)?\.", d.answer)]
+    prompts = []
+    seen = {d.quote.casefold() for d in terms}
+    covered = {"Waiting periods"} if any(d.topic == "Waiting period" for d in terms) else set()
+    for page in pages:
+        # Join wrapped clauses, keeping the next heading or schedule row separate.
+        text = unicodedata.normalize("NFKC", page.text)
+        text = re.sub(r"(?<![.!?])\n[ \t]*(?=[a-z]|\d+ (?:hours?|days?|months?|years?)\b)", " ", text)
+        for line in text.splitlines():
+            for clause in re.split(r"(?<=[.!?])\s+", " ".join(line.split())):
+                if not 16 <= len(clause) <= 350 or "@" in clause or clause.casefold() in seen:
+                    continue
+                if "subject to the policy terms" in clause.casefold():
+                    continue
+                for topic, pattern, advice in RISKS:
+                    if topic in covered:
+                        continue
+                    if re.search(r"\b(?:" + pattern + r")\b", clause, re.I):
+                        prompts.append(Detail(topic, advice, page.page, clause))
+                        covered.add(topic)
+                        seen.add(clause.casefold())
+                        break
+    return terms, prompts
 
 
 # A definition locates a concept. It doesn't establish that a benefit applies.

@@ -215,15 +215,51 @@ def local_view(result, key):
         if rows and not items:
             st.caption("I couldn't verify exact policy details. These tips point to terms in the document.")
         render_details(rows, "I couldn't identify standard schedule fields. Try a specific question in Ask.")
-    elif key == "risk":
-        rows = review(items, sources)
-        render_details(rows, "No supported warning signs found in this scan. Other restrictions may still apply.")
     else:
         query = (result["bill_fields"]["procedure_or_diagnosis"]["value"]
                  if key == "claim" else st.session_state.question)
         rows = focused(query, items) or related(query, sources)
         render_details(rows)
     return [("", d) for d in rows]
+
+
+def show_risks(active, result):
+    terms, prompts = review(document_items(active), active.pages)
+    sections = []
+    sources = {s["id"]: s for s in result["sources"]}
+    facts = []
+    for fact in result.get("facts", []):
+        statement = fact["statement"]
+        if re.fullmatch(r"(?:please )?(?:(?:see|check|refer to|review) )?(?:pdf )?(?:page|p\.?)\s*#?\d+[. !]*",
+                        statement.strip(), re.I):
+            continue
+        facts.append(fact)
+        refs = list(dict.fromkeys(sources[c["id"]]["page"] for c in fact["citations"]))
+        label = " / ".join(f"Page {n}" for n in refs)
+        st.text(statement)
+        st.caption(label)
+        sections.append((label, statement))
+        with st.expander("Check the original wording"):
+            for c in fact["citations"]:
+                st.text(f"Page {sources[c['id']]['page']} — {c['quote']}")
+
+    for title, rows in (("Limits and waiting periods", list(extra_details(terms, facts))),
+                        ("Wording worth checking", prompts)):
+        if not rows:
+            continue
+        st.markdown("#### " + title)
+        if rows is prompts:
+            st.caption("These are questions to check. A mention alone does not mean a restriction applies.")
+        for row in rows:
+            label = f"{row.topic} · Page {row.page}"
+            st.markdown(f"**{label}**")
+            st.text(row.answer)
+            st.caption("Document excerpt")
+            st.text(row.quote)
+            sections.append((title + " · " + label, row.answer + " — “" + row.quote + "”"))
+    if not sections:
+        st.info("I couldn’t verify a specific restriction in this PDF. A policy schedule may only list amounts and dates. Try the full policy wording for exclusions, waiting periods and claim deadlines.")
+    return sections, terms
 
 
 def display_result(result: dict, key: str) -> None:
@@ -254,7 +290,9 @@ def display_result(result: dict, key: str) -> None:
                 interval = f"Treatment was {abs(days)} days {'after' if days >= 0 else 'before'} the start date you entered."
                 st.text(interval)
                 sections.append(("Timing", interval))
-        if result.get("facts"):
+        if key == "risk":
+            sections, context_rows = show_risks(active, result)
+        elif result.get("facts"):
             if key == "summary":
                 st.markdown("#### Key policy terms")
             sources = {s["id"]: s for s in result["sources"]}
@@ -293,7 +331,7 @@ def display_result(result: dict, key: str) -> None:
         else:
             rows = local_view(result, key)
             sections.extend((f"{prefix}{d.topic} · Page {d.page}", d.answer) for prefix, d in rows)
-            if key in {"question", "summary", "risk"}:
+            if key in {"question", "summary"}:
                 context_rows = [d for _, d in rows if d in document_items(active)]
         for heading, explanation in reading_notes(context_rows):
             st.markdown(f"**{heading}**")

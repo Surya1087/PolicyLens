@@ -141,3 +141,19 @@ def test_policy_switch_pauses_results_and_cancel_keeps_original():
     next(b for b in app.button if b.label.startswith("Cancel and return")).click().run()
     assert not app.exception and len(app.tabs) == 6
     assert app.session_state["policy"].filename == "policy.pdf"
+
+
+def test_risk_pointer_does_not_hide_local_evidence(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    get_settings.cache_clear()
+    app = AppTest.from_file(str(ROOT / "app/ui/streamlit_app.py"))
+    clause = "If the premium cheque is dishonoured, the policy is void."
+    app.session_state["policy"] = PolicyDocument("p", "test.pdf", [Page(5, clause)], [], [])
+    app.session_state["results"] = {"risk": {"sources": [], "facts": [
+        {"statement": "Check page 5.", "citations": []}]}}
+    app.run(timeout=20)
+    assert not app.exception
+    output = [t.value for t in app.text]
+    assert clause in output and "Check page 5." not in output
+    assert any("received the payment" in line for line in output)
+    assert any("Premium payment · Page 5" in node.value for node in app.markdown)

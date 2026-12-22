@@ -68,3 +68,15 @@ def test_examples_stay_on_topic():
     assert "₹5,000" in notes["Example only"]
     assert "waiting" not in str(notes)
     assert not list(reading_notes(focused("What is my sum insured?", items)))
+
+
+def test_risk_scan_checks_later_pages_and_keeps_exceptions():
+    from app.agents.reader import review
+    clause = "Notify us within 48 hours unless emergency care prevents notice."
+    pages = [Page(1, "Deductible: Rs. 0/-\nWaiting period: 24 months."),
+             Page(14, clause.replace("48 hours", "\n48 hours").replace("unless", "\nunless") + "\nNo co-payment applies to this option.")]
+    terms, prompts = review(list(details(pages)), pages)
+    assert [t.topic for t in terms] == ["Waiting period"]
+    assert prompts[0].page == 14 and prompts[0].quote == clause
+    assert prompts[1].quote.startswith("No co-payment")
+    assert review([], [Page(5, "Check page 5.")]) == ([], [])
