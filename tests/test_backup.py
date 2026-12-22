@@ -178,3 +178,13 @@ def test_backup_routes(monkeypatch, route):
     if route == "Claim Check":
         assert result["claim_status"] == "not_assessed"
         assert "Fictional Vision Clinic" not in str(post.call_args)
+
+
+@pytest.mark.parametrize("status,expected", [(429, "rate limit"), (403, "access was denied"), (503, "HTTP 503")])
+def test_sanitized_gemini_diagnostics(monkeypatch, status, expected):
+    reply = httpx.Response(status, request=httpx.Request("POST", "https://example.org"),
+                           text="private payload")
+    monkeypatch.setattr(httpx, "post", Mock(return_value=reply))
+    with pytest.raises(PolicyLensError, match=expected) as error:
+        GeminiClient("private-key", MODEL).complete_json("system", "question", {})
+    assert "private" not in str(error.value)

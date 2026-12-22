@@ -87,3 +87,15 @@ def test_auth_failure_is_not_retried_or_leaked():
         client.complete_json("system", "user", SCHEMA)
     assert "private provider payload" not in str(error.value)
     assert transport.calls == 1
+
+
+def test_default_groq_request(monkeypatch):
+    from config.settings import Settings
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    client, transport = client_with('{"answer":"ok"}')
+    client.model = Settings().groq_model
+    client.complete_json("system", "user", SCHEMA)
+    assert transport.last_request["model"] == "openai/gpt-oss-120b"
+    assert transport.last_request["extra_body"]["reasoning_effort"] == "low"
+    monkeypatch.setenv("GROQ_MODEL", "other-model")
+    assert Settings().groq_model == "other-model"

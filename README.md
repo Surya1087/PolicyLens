@@ -61,7 +61,7 @@ Repeated procedure lines require manual review. Scanned, itemized and unlabelled
 
 1. Create a developer account at <https://console.groq.com/> and stay on the **free tier**; do not activate billing. A paid subscription/card is not required for the free developer tier, subject to Groq's current account availability and limits.
 2. Generate a key at <https://console.groq.com/keys>.
-3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. Leave `GROQ_MODEL=llama-3.3-70b-versatile` unless Groq documents a supported free-tier Llama replacement.
+3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. The default is `GROQ_MODEL=openai/gpt-oss-120b`. Remove any older model override to use the default.
 4. Never paste a key into source code, screenshots, evaluation reports, or chat. Never upload `.env`.
 
 After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. If generation fails, the UI uses local reading rules. The optional demo backup below can make one additional request. Open **Check the original wording** to inspect accepted explanations alongside the cited page. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.

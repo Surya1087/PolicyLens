@@ -34,6 +34,15 @@ class GeminiClient:
                 raise PolicyLensError("Gemini did not complete the response.")
             parts = candidate["content"]["parts"]
             value = json.loads("".join(p["text"] for p in parts if not p.get("thought")))
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 429:
+                raise PolicyLensError("Gemini rate limit reached. Try again later.") from None
+            if status in (401, 403):
+                raise PolicyLensError("Gemini access was denied. Check the server key and permissions.") from None
+            raise PolicyLensError(f"Gemini request failed (HTTP {status}).") from None
+        except httpx.TimeoutException:
+            raise PolicyLensError("Gemini request timed out.") from None
         except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError, IndexError):
             raise PolicyLensError("Gemini could not return a usable response.") from None
         if not isinstance(value, dict) or _schema_errors(value, schema, root=schema):
