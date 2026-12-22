@@ -67,3 +67,22 @@ def test_empty_bill_stops_before_api():
             raise AssertionError("Network should not be called")
     with pytest.raises(PolicyLensError, match="empty"):
         BillExtractor(NeverLLM()).extract(b"")
+
+
+@pytest.mark.parametrize("name,value,quote", [
+    ("amount", 2026, "Service date: 2026-05-20"),
+    ("amount", 2026, "Amount: 2026-05-20"),
+    ("network_type", "in_network", "Not an in-network hospital"),
+])
+def test_invalid_field_context(name, value, quote):
+    assert not _valid_field(name, value, {"page": 1, "quote": quote}, {1: quote})
+
+
+def test_local_extraction_all_reference_bills():
+    from evaluation.test_cases import ROOT, load_claim_cases
+    from rag.bill_extractor import extract_local
+
+    for case in load_claim_cases():
+        actual = extract_local(ROOT / "data/synthetic_bills" / case["bill_file"])
+        actual.pop("_warnings")
+        assert actual == case["expected_bill_fields"], case["id"]
