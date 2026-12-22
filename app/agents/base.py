@@ -103,6 +103,8 @@ def validate_facts(items: list[Fact], chunks: Iterable[Chunk]) -> tuple[list[Fac
             if chunk is None or not quote or _normalize(quote) not in _normalize(chunk.text):
                 item_ok = False
                 break
+        if item_ok and _obvious_conflict(item):
+            item_ok = False
         if not item_ok:
             warnings.append("An unsupported generated statement was removed.")
             continue
@@ -155,3 +157,18 @@ def facet_context(pipeline, policy_id, facets, *, k=4, count=8, chars=14000):
         if len(ordered) == before:
             break
     return limit_context(ordered, max_chunks=count, max_chars=chars)
+
+
+def _obvious_conflict(item: Fact) -> bool:
+    """Conservative surface checks only. Passing does not establish entailment."""
+    statement = _normalize(item.statement)
+    evidence = " ".join(_normalize(c.quote) for c in item.citations)
+    number = r"\d+(?:,\d+)*(?:\.\d+)?%?"
+    def values(text):
+        return {v.replace(",", "") for v in re.findall(number, text)}
+    if values(statement) - values(evidence):
+        return True
+    negative = r"\b(?:excluded|not covered|not included|not payable)\b"
+    positive = r"\b(?:is|are|shall be|will be) (?:covered|included|payable)\b"
+    return bool((re.search(positive, statement) and re.search(negative, evidence))
+                or (re.search(negative, statement) and re.search(positive, evidence)))

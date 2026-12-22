@@ -34,7 +34,7 @@ class RiskAgent:
         self.pipeline = pipeline
         self.llm = llm_or_default(llm)
 
-    def run(self, policy_id: str, query: str = "Identify notable policy risks and ambiguities") -> dict:
+    def baseline(self, policy_id: str, query: str = "Identify notable policy risks and ambiguities") -> dict:
         baseline_chunks = facet_context(self.pipeline, policy_id, RISK_FACETS)
         if baseline_chunks:
             response = model_call(
@@ -46,6 +46,10 @@ class RiskAgent:
             )
         else:
             baseline = {"answer": "No relevant policy excerpts were found for baseline risk review.", "sources": [], "retrieved_contexts": []}
+        return baseline
+
+    def run(self, policy_id: str, query: str = "Identify notable policy risks and ambiguities") -> dict:
+        baseline = self.baseline(policy_id, query)
         ambiguity = self.flag_ambiguities(policy_id, query=query)
         sources = _unique_dicts([*baseline["sources"], *ambiguity["sources"]])
         contexts = _unique_dicts([*baseline["retrieved_contexts"], *ambiguity["retrieved_contexts"]])

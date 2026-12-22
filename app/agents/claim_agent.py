@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field
 
 from prompts.prompt import CLAIM_SYSTEM, CLAIM_TASK
-from rag.bill_extractor import BillExtractor
+from rag.bill_extractor import BillExtractor, extract_local
 from rag.models import PolicyLensError
 from rag.rag_pipeline import claim_retrieval_query
 
@@ -39,10 +39,11 @@ class ClaimAgent:
         self.llm = llm_or_default(llm)
         self.bill_extractor = BillExtractor(self.llm)
 
-    def run(self, policy_id: str, query: str = "Cross-check this bill against relevant policy language", bill_source=None, policy_start_date: str | None = None) -> dict:
+    def run(self, policy_id: str, query: str = "Cross-check this bill against relevant policy language", bill_source=None, policy_start_date: str | None = None,
+            *, local_bill=False, evidence_only=False) -> dict:
         if bill_source is None:
             raise PolicyLensError("A bill_source is required for Claim Check.")
-        extracted = self.bill_extractor.extract(bill_source)
+        extracted = extract_local(bill_source) if local_bill or evidence_only else self.bill_extractor.extract(bill_source)
         bill_warnings = list(extracted.pop("_warnings", self.bill_extractor.last_warnings))
         bill_fields = extracted
         procedure = bill_fields["procedure_or_diagnosis"]
@@ -58,12 +59,24 @@ class ClaimAgent:
         }
         if not chunks:
             return {"answer": _bill_intro(bill_fields, interval) + "\n\n" + DISCLAIMER, "sources": [], "findings": [], **base}
-        response = model_call(
-            self.llm, ClaimResponse, CLAIM_SYSTEM,
-            CLAIM_TASK + "\n"
-            "BILL_FIELDS (untrusted):\n" + str(bill_fields) + "\nPOLICY_DATE_CONTEXT:\n" + str(interval)
-            + "\nUSER_FOCUS:\n" + query + "\nEXCERPTS:\n" + excerpts(chunks),
-        )
+        def passages():
+            return {**base, "mode": "passages", "sources": base["retrieved_contexts"], "findings": [],
+                    "answer": _bill_intro(bill_fields, interval) + "\nPossible matches only. " + DISCLAIMER}
+
+        if evidence_only:
+            return passages()
+        context = {"procedure_or_diagnosis": procedure["value"]} if local_bill else bill_fields
+        try:
+            response = model_call(
+                self.llm, ClaimResponse, CLAIM_SYSTEM,
+                CLAIM_TASK + "\nBILL_FIELDS (untrusted):\n" + str(context)
+                + "\nPOLICY_DATE_CONTEXT:\n" + str({"elapsed_days": interval["elapsed_days"]} if local_bill else interval)
+                + "\nUSER_FOCUS:\n" + query + "\nEXCERPTS:\n" + excerpts(chunks),
+            )
+        except PolicyLensError:
+            if local_bill:
+                return passages()
+            raise
         by_id = {chunk.id: chunk for chunk in chunks}
         findings, used, warnings = [], {}, []
         seen: set[tuple[str, str, str]] = set()

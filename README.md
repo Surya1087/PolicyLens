@@ -9,7 +9,7 @@ PolicyLens explains uploaded insurance documents with page-cited evidence. Its c
 
 The source, UI, 11 reference insurance PDFs, 12 synthetic medical bills, test suite, and evaluation runners are included. See `docs/validation.md` for checks actually performed.
 
-**Live Groq generation and RAGAS scores still require your own free-tier API key.** Missing-key result files explicitly contain `blocked` rows, not invented scores. Passing automated tests is not a guarantee of clinical, legal, or model accuracy. Nothing has been deployed or pushed to GitHub; Git preparation is deferred until you confirm the local run.
+**Live Groq generation and RAGAS scores still require your own free-tier API key.** Missing-key result files explicitly contain `blocked` rows, not invented scores. Passing automated tests is not a guarantee of clinical, legal, or model accuracy. The interactive app works in passage mode without a key.
 
 ## 1. Open locally in VS Code
 
@@ -43,14 +43,26 @@ If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` in place of `p
 
 In VS Code, run **Python: Select Interpreter** and select this folder's `.venv` interpreter.
 
-### Free Groq setup
+### Try passage mode first
+
+Skip Groq setup and open the app using the command below. Index Optima Lite and search for cataract surgery. Try the synthetic cataract bill. The app shows retrieved passages with page numbers and makes no Groq requests. Search matches can be unrelated. Verify the complete clause before relying on it.
+
+The interactive app uses local MiniLM retrieval and rule-based parsing on the machine running Streamlit. For bills, use one labelled line per field, for example:
+
+    Procedure: Cataract surgery
+    Service date: 2026-05-20
+    Amount: INR 48000.00
+
+Repeated procedure lines require manual review. Scanned, itemized and unlabelled layouts may fail. Use synthetic examples. Clearing the session clears the answer cache but leaves the policy index on disk.
+
+### Optional Groq setup
 
 1. Create a developer account at <https://console.groq.com/> and stay on the **free tier**; do not activate billing. A paid subscription/card is not required for the free developer tier, subject to Groq's current account availability and limits.
 2. Generate a key at <https://console.groq.com/keys>.
 3. Open your **local `.env`**, and set `GROQ_API_KEY` to that key. Leave `GROQ_MODEL=llama-3.3-70b-versatile` unless Groq documents a supported free-tier Llama replacement.
 4. Never paste a key into source code, screenshots, evaluation reports, or chat. Never upload `.env`.
 
-Indexing and retrieval run without a Groq key. Q&A, summaries, risk explanations, bill extraction and claim clause selection need it. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
+After consent, each interactive action uses at most one Groq request. Up to 12 successful results are reused within the session. A provider error falls back to passage mode. Citation checks catch some direct contradictions and unsupported digits but cannot establish semantic accuracy. A configuration check is not an authentication check; the first request verifies access. The supplied LIC Jeevan Labh PDF is scanned and is intentionally rejected; use a text-readable sample such as Optima Lite for the demonstration.
 
 ## 2. Run
 
@@ -71,7 +83,7 @@ The first indexing operation downloads the public `sentence-transformers/all-Min
 1. Select `OptimaLiteBrochure(6)-775316069816.pdf` in the sidebar and click **Index selected sample**.
 2. Read the privacy notice and consent before sending text to Groq.
 3. Generate an **Executive Summary**. Ask: “What is the room rent limit?”
-4. Run **Risk Analysis**; inspect the separate ambiguity scan and any partial-review warnings.
+4. Run **Risk Analysis**; inspect the local phrase matches and the optional generated overview.
 5. In **Check Claim**, choose `health_cataract.pdf`. Optionally provide `2025-06-01` as the fictional policy start date from its test case, then click **Check Claim**.
 6. Inspect extracted bill fields, the cited cataract waiting-period passage (physical page 11), and the unverified date interval. This is not a claim verdict.
 7. Verify the full page in **Source Pages**. Upload another policy in **Compare Policies** for a cited comparison.
@@ -82,8 +94,8 @@ The cataract bill says **phacoemulsification**, not cataract. Clinical query exp
 
 - Digital PDF parsing with physical-page provenance, page-local overlapping chunks, normalized local embeddings, and persistent policy-isolated Chroma retrieval.
 - Grounded Q&A; multi-facet summary of benefits, optional covers, exclusions, numbers and claim steps; cited comparison of two policies.
-- Risk review of waiting periods, deductibles, exclusions and limitations. A full extracted-text regex scan finds discretionary language, followed by batched LLM confirmation and explanations.
-- Strict JSON bill extraction: procedure/diagnosis, date, amount, currency, hospital and explicitly stated network status. Each field must carry matching source-page evidence; unsupported fields become `null`.
+- Risk review of waiting periods, deductibles, exclusions and limitations. The UI scans locally and displays up to 12 matched passages. The original batched LLM review remains available in the evaluation router.
+- Interactive labelled-line extraction and separate model-based CLI evaluation for procedure/diagnosis, date, amount, currency, hospital and explicitly stated network status. Each field must carry matching source-page evidence; unsupported fields become `null`.
 - Safe claim cross-checks: the model selects predefined clause topics and verbatim citations. **The application—not generated prose—renders the findings.** Only exact quotations from retrieved passages survive validation; `claim_status` is always `not_assessed`.
 - Missing PDF/key, encrypted or malformed PDF, scans, rate limits, malformed model JSON, unsupported citations and partial risk-review failures are handled explicitly.
 - Synthetic-fixture evaluation with separate retrieval-only and real-model end-to-end modes.
@@ -157,7 +169,7 @@ This is a small, development-time labelled suite, not an independent clinical va
 
 ## Privacy, safety and limitations
 
-- **Local-first is not fully offline:** selected policy passages and uploaded bill text are sent to Groq when you request AI analysis. Do not use real health identifiers for demonstrations. Review Groq's data policies before sharing sensitive documents.
+- **Local-first is not fully offline:** the UI can send selected policy passages, questions, the extracted procedure or diagnosis and elapsed days to Groq with consent. The separate CLI full-claim benchmark sends the synthetic bill text for model extraction. Its results do not measure the interactive parser. Do not use real health identifiers for demonstrations. Review Groq's data policies before sharing sensitive documents.
 - The UI keeps uploaded original bytes in session memory, but extracted policy text and embeddings persist in `.local_data/sessions/`. CLI evaluation uses `.local_data/chroma/`. These files are **not encrypted**. “Clear on-screen session” does not erase disk files. Stop Streamlit and delete `.local_data/` when you want to erase local indexes; delete any exported JSON reports separately.
 - API keys load only from environment/local `.env`. No key is written into output or logged. Streamlit usage telemetry, Chroma analytics, RAGAS tracking and LangSmith tracing are disabled by this application.
 - Physical page numbers are exact; headings are best-effort extracted strings, not invented section numbers. Source-page text is available for inspection. PDF table extraction can scramble layout, so always verify numeric context in the original PDF.

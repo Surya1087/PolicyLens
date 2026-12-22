@@ -34,3 +34,26 @@ def test_policy_tabs_and_safe_rendering_without_network(monkeypatch):
 def vars_safe(chunk):
     from dataclasses import asdict
     return asdict(chunk)
+
+
+def test_bill_table_renders_without_a_key(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    get_settings.cache_clear()
+    app = AppTest.from_file(str(ROOT / "app/ui/streamlit_app.py"))
+    chunk = Chunk("p:1", "p", "Cataract waiting period", 1, "Terms", "sample.pdf")
+    app.session_state["policy"] = PolicyDocument("p", "sample.pdf", [Page(1, chunk.text)], [chunk], [])
+
+    class Index:
+        def retrieve(self, policy_id, query, k):
+            return [chunk]
+
+    app.session_state["pipeline"] = Index()
+    app.run(timeout=20)
+    dropdown = next(box for box in app.selectbox if box.label.startswith("Or choose"))
+    dropdown.set_value(ROOT / "data/synthetic_bills/health_cataract.pdf").run()
+    next(b for b in app.button if b.label == "Check Claim").click().run(timeout=20)
+    assert not app.exception and not app.error
+    assert len(app.dataframe) == 1
+    claim = app.session_state["results"]["claim"]
+    assert claim["mode"] == "passages"
+    assert claim["bill_fields"]["amount"]["value"] == 48000
