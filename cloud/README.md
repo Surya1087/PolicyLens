@@ -1,7 +1,7 @@
 # Private PolicyLens on Streamlit Community Cloud
 
 1. Sign in at [Community Cloud](https://share.streamlit.io/) and select **Create app**. Check that your account has a private app slot available.
-2. Use repository `Surya1087/PolicyLens`, branch `policylens-local-first`, main file `cloud/private_ui.py` and Python 3.12. Leave secrets empty. Community Cloud uses the requirements file beside this entry point.
+2. Use repository `Surya1087/PolicyLens`, branch `main`, main file `cloud/private_ui.py` and Python 3.12. Leave secrets empty. Community Cloud uses the requirements file beside this entry point.
 3. Deploy. The repository is public, so expect a public URL that displays only a locked notice. Do not enter policy data. Under **Settings → Sharing**, choose **Only specific people can view this app**. Keep access limited to your account. Check in a signed-out window that the provider requires authentication.
 4. Only after verifying access, add the following top-level line in the app's **Secrets** settings and restart.
 
